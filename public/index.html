@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>График приёма — Запись клиентов</title>
+    <meta
+      name="description"
+      content="Внутренний Telegram Mini App для быстрой записи клиентов на приём с синхронизацией в Google Календарь."
+    />
+    <meta property="og:site_name" content="График приёма" />
+    <meta property="og:title" content="График приёма — Запись клиентов" />
+    <meta
+      property="og:description"
+      content="Внутренний Telegram Mini App для быстрой записи клиентов на приём с синхронизацией в Google Календарь."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Onest:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- Boot Loading Screen -->
+    <main id="screen-boot" class="screen screen--center" aria-live="polite">
+      <div class="boot-card">
+        <div class="boot-spinner" aria-hidden="true"></div>
+        <p class="boot-title">Проверка доступа</p>
+        <p class="boot-subtitle">Подключаем расписание...</p>
+      </div>
+    </main>
+
+    <!-- Access Denied Screen -->
+    <main id="screen-denied" class="screen screen--center" hidden>
+      <section class="denied-card" role="alert">
+        <div class="denied-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+            <circle cx="12" cy="16" r="1.2" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </div>
+        <h1 class="denied-title">Доступ ограничен</h1>
+        <p id="denied-message" class="denied-text">
+          Это внутреннее приложение доступно только авторизованным администраторам через Telegram.
+        </p>
+
+        <div id="denied-id-box" class="id-pill" hidden>
+          <span class="id-pill__label">Ваш Telegram ID</span>
+          <code id="denied-id-value" class="id-pill__value"></code>
+          <button
+            type="button"
+            id="btn-copy-id"
+            class="id-pill__copy"
+            aria-label="Скопировать Telegram ID"
+          >
+            Копировать
+          </button>
+        </div>
+
+        <button type="button" id="btn-close-tma" class="btn btn--secondary" hidden>
+          Закрыть приложение
+        </button>
+      </section>
+    </main>
+
+    <!-- Main App Shell -->
+    <div id="screen-app" class="app-shell" hidden>
+      <!-- Demo Notice Banner (only when env vars are not configured yet) -->
+      <div id="demo-banner" class="demo-banner" hidden>
+        <div class="demo-banner__content">
+          <span class="demo-dot" aria-hidden="true"></span>
+          <div class="demo-banner__text">
+            <strong>Демо-режим</strong>
+            <span>Добавьте переменные окружения в Netlify для работы с Google Календарём</span>
+          </div>
+        </div>
+        <button type="button" id="btn-open-setup" class="demo-banner__btn">
+          Настройка
+        </button>
+      </div>
+
+      <!-- VIEW 1: Multi-Week Calendar Overview -->
+      <section id="view-calendar" class="view view--active" aria-label="Обзор графика">
+        <header class="topbar">
+          <div class="topbar__title-group">
+            <h1 class="topbar__title">График приёма</h1>
+            <p id="calendar-subtitle" class="topbar__subtitle">Пн–Пт · 11:00–17:00 · слот 1.5 ч</p>
+          </div>
+          <div class="topbar__actions">
+            <button
+              type="button"
+              id="btn-nearest"
+              class="chip-btn"
+              title="Открыть ближайший день со свободным слотом"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15.5 14"></polyline>
+              </svg>
+              <span>Ближайший</span>
+            </button>
+            <button
+              type="button"
+              id="btn-refresh-calendar"
+              class="icon-btn"
+              aria-label="Обновить расписание"
+              title="Обновить"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                <path d="M3 3v5h5"></path>
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                <path d="M16 16h5v5"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="summary-bar">
+          <div id="calendar-summary-text" class="summary-bar__metric">
+            Загрузка свободных окон...
+          </div>
+          <div class="legend" aria-label="Условные обозначения">
+            <span class="legend__item">
+              <i class="legend__dot legend__dot--free"></i>Своб.
+            </span>
+            <span class="legend__item">
+              <i class="legend__dot legend__dot--busy"></i>Занято
+            </span>
+          </div>
+        </div>
+
+        <div class="weekday-header" role="row" aria-hidden="true">
+          <span>Пн</span>
+          <span>Вт</span>
+          <span>Ср</span>
+          <span>Чт</span>
+          <span>Пт</span>
+        </div>
+
+        <div id="calendar-error" class="inline-alert inline-alert--error" hidden>
+          <span id="calendar-error-text"></span>
+          <button type="button" id="btn-retry-calendar" class="inline-alert__action">
+            Повторить
+          </button>
+        </div>
+
+        <div id="calendar-weeks" class="weeks-list" role="grid" aria-label="Будние дни"></div>
+
+        <div class="load-more-wrap">
+          <button type="button" id="btn-load-more" class="btn btn--secondary btn--full">
+            <span class="btn__label">Загрузить ещё 4 недели</span>
+          </button>
+          <p id="loaded-range-note" class="range-note"></p>
+        </div>
+      </section>
+
+      <!-- VIEW 2: Day Detail Schedule -->
+      <section id="view-day" class="view" aria-label="Расписание дня" hidden>
+        <header class="topbar topbar--day">
+          <button
+            type="button"
+            id="btn-back-calendar"
+            class="back-btn"
+            aria-label="Назад к календарю"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span>График</span>
+          </button>
+
+          <div class="day-nav-controls">
+            <button
+              type="button"
+              id="btn-prev-day"
+              class="icon-btn icon-btn--compact"
+              aria-label="Предыдущий рабочий день"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="btn-next-day"
+              class="icon-btn icon-btn--compact"
+              aria-label="Следующий рабочий день"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="btn-refresh-day"
+              class="icon-btn icon-btn--compact"
+              aria-label="Обновить день"
+            >
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                <path d="M3 3v5h5"></path>
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                <path d="M16 16h5v5"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="day-hero">
+          <div class="day-hero__top">
+            <h2 id="day-title" class="day-hero__title"></h2>
+            <span id="day-today-badge" class="pill pill--accent" hidden>Сегодня</span>
+          </div>
+          <p id="day-meta" class="day-hero__meta"></p>
+        </div>
+
+        <!-- Proportional Day Timeline (11:00 - 17:00) -->
+        <div class="timeline-card" aria-label="Занятость дня с 11:00 до 17:00">
+          <div class="timeline-card__head">
+            <span class="timeline-card__label">Шкала занятости</span>
+            <span class="timeline-card__hours">11:00 — 17:00</span>
+          </div>
+          <div class="timeline-track" id="day-timeline-track">
+            <div class="timeline-gridlines" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+              <span></span>
+            </div>
+            <div id="day-timeline-busy" class="timeline-busy-layer"></div>
+          </div>
+          <div class="timeline-ticks" aria-hidden="true">
+            <span>11:00</span>
+            <span>12:30</span>
+            <span>14:00</span>
+            <span>15:30</span>
+            <span>17:00</span>
+          </div>
+        </div>
+
+        <!-- 1.5h Slot List -->
+        <div class="slots-section">
+          <div class="slots-section__head">
+            <h3 class="slots-section__title">Слоты по 1.5 часа</h3>
+            <span class="slots-section__hint">Нажмите на свободный слот</span>
+          </div>
+          <div id="day-slots" class="slots-list"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Quick Booking Bottom Sheet -->
+    <div
+      id="sheet-booking"
+      class="sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="booking-sheet-title"
+      hidden
+    >
+      <div class="sheet__backdrop" data-close-sheet="sheet-booking"></div>
+      <div class="sheet__panel">
+        <div class="sheet__handle" aria-hidden="true"></div>
+        <div class="sheet__header">
+          <div>
+            <h2 id="booking-sheet-title" class="sheet__title">Новая запись</h2>
+            <p id="booking-slot-badge" class="sheet__subtitle"></p>
+          </div>
+          <button
+            type="button"
+            class="icon-btn icon-btn--compact"
+            data-close-sheet="sheet-booking"
+            aria-label="Закрыть форму"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <form id="booking-form" class="booking-form" novalidate>
+          <div id="booking-form-error" class="inline-alert inline-alert--error" hidden></div>
+
+          <div class="field">
+            <label for="input-fullname" class="field__label">
+              ФИО клиента <span class="field__req">*</span>
+            </label>
+            <input
+              id="input-fullname"
+              name="fullName"
+              type="text"
+              class="field__input"
+              placeholder="Например, Смирнова Анна Викторовна"
+              autocomplete="off"
+              maxlength="120"
+              required
+            />
+            <span id="error-fullname" class="field__error" hidden></span>
+          </div>
+
+          <div class="field">
+            <label for="input-phone" class="field__label">
+              Телефон <span class="field__opt">(необязательно)</span>
+            </label>
+            <input
+              id="input-phone"
+              name="phone"
+              type="tel"
+              inputmode="tel"
+              class="field__input"
+              placeholder="+7 (999) 123-45-67"
+              autocomplete="off"
+              maxlength="40"
+            />
+          </div>
+
+          <div class="field">
+            <label for="input-notes" class="field__label">
+              Примечание / цель визита
+            </label>
+            <textarea
+              id="input-notes"
+              name="notes"
+              class="field__textarea"
+              rows="3"
+              maxlength="1000"
+              placeholder="Краткий комментарий для приёма..."
+            ></textarea>
+          </div>
+
+          <div class="booking-form__actions">
+            <button type="submit" id="btn-submit-booking" class="btn btn--primary btn--full">
+              <span class="btn__spinner" aria-hidden="true" hidden></span>
+              <span class="btn__label">Записать</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Setup Checklist Sheet (shown only from demo banner) -->
+    <div
+      id="sheet-setup"
+      class="sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="setup-sheet-title"
+      hidden
+    >
+      <div class="sheet__backdrop" data-close-sheet="sheet-setup"></div>
+      <div class="sheet__panel">
+        <div class="sheet__handle" aria-hidden="true"></div>
+        <div class="sheet__header">
+          <div>
+            <h2 id="setup-sheet-title" class="sheet__title">Подключение к Netlify</h2>
+            <p class="sheet__subtitle">Переменные окружения для боевого режима</p>
+          </div>
+          <button
+            type="button"
+            class="icon-btn icon-btn--compact"
+            data-close-sheet="sheet-setup"
+            aria-label="Закрыть"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="setup-list">
+          <p class="setup-intro">
+            Как только зададите переменные в настройках проекта Netlify и выполните повторный деплой, демо-режим автоматически отключится и заработает проверка Telegram ID и Google Календарь.
+          </p>
+          <div class="env-item">
+            <code>ALLOWED_TELEGRAM_IDS</code>
+            <span>Telegram ID двух администраторов через запятую</span>
+          </div>
+          <div class="env-item">
+            <code>GOOGLE_CALENDAR_ID</code>
+            <span>ID календаря, которому выдан доступ Service Account</span>
+          </div>
+          <div class="env-item">
+            <code>GOOGLE_SERVICE_ACCOUNT_JSON</code>
+            <span>JSON-ключ сервисного аккаунта Google Cloud (или Base64)</span>
+          </div>
+          <div class="env-item env-item--optional">
+            <code>CALENDAR_TIMEZONE</code>
+            <span>Опционально. Часовой пояс (по умолчанию Europe/Moscow)</span>
+          </div>
+          <div class="env-item env-item--optional">
+            <code>TELEGRAM_BOT_TOKEN</code>
+            <span>Опционально. Включает проверку подписи initData (HMAC-SHA256)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
