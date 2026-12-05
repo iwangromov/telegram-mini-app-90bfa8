@@ -1,4 +1,4 @@
-const WEEKS_PER_BATCH = 5
+const WEEKS_PER_BATCH = 6
 const SLOT_STARTS = []
 const SLOT_ENDS = {}
 for (let m = 11 * 60; m + 90 <= 17 * 60; m += 30) {
@@ -614,17 +614,14 @@ function renderSkeletonWeeks(startWeekIndex, countWeeks) {
     const block = document.createElement('div')
     block.className = 'week-block week-block--skeleton'
     block.innerHTML = `
-      <div class="week-block__label">
-        <span>${formatWeekRangeLabel(monday)}</span>
-      </div>
       <div class="week-grid">
         ${Array.from({ length: 5 })
           .map(
             () => `
           <div class="day-card day-card--skeleton" aria-hidden="true">
             <div class="skel-line skel-line--num"></div>
-            <div class="skel-line skel-line--bars"></div>
-            <div class="skel-line skel-line--label"></div>
+            <div class="skel-line skel-line--track"></div>
+            <div class="skel-line skel-line--status"></div>
           </div>
         `,
           )
@@ -655,11 +652,6 @@ function renderCalendarGrid() {
     const weekBlock = document.createElement('div')
     weekBlock.className = 'week-block'
     weekBlock.style.animationDelay = `${Math.min(w, 4) * 35}ms`
-
-    const weekLabel = document.createElement('div')
-    weekLabel.className = 'week-block__label'
-    weekLabel.innerHTML = `<span>${formatWeekRangeLabel(monday)}</span>`
-    weekBlock.appendChild(weekLabel)
 
     const grid = document.createElement('div')
     grid.className = 'week-grid'
@@ -692,7 +684,7 @@ function renderCalendarGrid() {
         btn.classList.add('day-card--full')
       }
 
-      const showMonth = parts.d === 1 || (w === 0 && d === 0)
+      const showMonth = true
       const barsHtml = (schedule?.slots || SLOT_STARTS.map(() => ({ status: 'free' })))
         .map(
           (slot) =>
@@ -700,12 +692,12 @@ function renderCalendarGrid() {
         )
         .join('')
 
-      let ariaStatus = isPast ? 'Прошло' : 'Свободно'
+      let ariaStatus = isPast ? 'Прошло' : ''
       if (!isPast && schedule) {
         if (schedule.freeCount === 0 && schedule.busyCount > 0) {
-          ariaStatus = 'Полностью занято'
-        } else if (schedule.busyCount > 0) {
-          ariaStatus = 'Частично занято'
+          ariaStatus = 'Занят'
+        } else if (schedule.freeCount > 0) {
+          ariaStatus = `${schedule.freeCount} своб.`
         }
       }
 
@@ -734,15 +726,10 @@ function renderCalendarGrid() {
       btn.innerHTML = `
         <div class="day-card__head">
           <span class="day-card__num">${parts.d}</span>
-          ${
-            showMonth
-              ? `<span class="day-card__month">${MONTHS_SHORT[parts.m - 1]}</span>`
-              : isToday
-                ? `<span class="day-card__today-dot" aria-hidden="true"></span>`
-                : ''
-          }
+          <span class="day-card__month">${MONTHS_SHORT[parts.m - 1]}</span>
         </div>
         ${trackHtml}
+        <div class="day-card__status">${ariaStatus}</div>
       `
 
       grid.appendChild(btn)
