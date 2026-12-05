@@ -7,7 +7,7 @@ export const DEFAULT_TIMEZONE = 'Europe/Moscow'
 export type SlotStartTime = (typeof SLOT_STARTS)[number]
 
 export function getTimeZone(): string {
-  const raw = Netlify.env.get('CALENDAR_TIMEZONE')?.trim()
+  const raw = process.env.CALENDAR_TIMEZONE?.trim()
   if (!raw) return DEFAULT_TIMEZONE
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: raw })

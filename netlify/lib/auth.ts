@@ -21,20 +21,20 @@ const INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
 
 export function getMissingEnvVars(): string[] {
   const missing: string[] = []
-  if (!Netlify.env.get('ALLOWED_TELEGRAM_IDS')?.trim()) {
+  if (!process.env.ALLOWED_TELEGRAM_IDS?.trim()) {
     missing.push('ALLOWED_TELEGRAM_IDS')
   }
-  if (!Netlify.env.get('GOOGLE_CALENDAR_ID')?.trim()) {
+  if (!process.env.GOOGLE_CALENDAR_ID?.trim()) {
     missing.push('GOOGLE_CALENDAR_ID')
   }
-  if (!Netlify.env.get('GOOGLE_SERVICE_ACCOUNT_JSON')?.trim()) {
+  if (!process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()) {
     missing.push('GOOGLE_SERVICE_ACCOUNT_JSON')
   }
   return missing
 }
 
 function parseAllowedIds(): Set<string> {
-  const raw = Netlify.env.get('ALLOWED_TELEGRAM_IDS')?.trim()
+  const raw = process.env.ALLOWED_TELEGRAM_IDS?.trim()
   if (!raw) return new Set()
   return new Set(
     raw
@@ -127,7 +127,7 @@ function verifyTelegramInitDataHmac(
 export function authenticateRequest(req: Request): AuthResult {
   const allowedIds = parseAllowedIds()
   const missingEnv = getMissingEnvVars()
-  const botToken = Netlify.env.get('TELEGRAM_BOT_TOKEN')?.trim() || ''
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || ''
   const strictHmac = Boolean(botToken)
 
   const initData = req.headers.get('x-telegram-init-data')?.trim() || ''
@@ -171,8 +171,8 @@ export function authenticateRequest(req: Request): AuthResult {
   // Never grant access to real Google Calendar endpoints; offer UI preview mode only if Google Calendar isn't configured either.
   if (allowedIds.size === 0) {
     const hasCalendarConfig = Boolean(
-      Netlify.env.get('GOOGLE_SERVICE_ACCOUNT_JSON')?.trim() &&
-        Netlify.env.get('GOOGLE_CALENDAR_ID')?.trim(),
+      process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim() &&
+        process.env.GOOGLE_CALENDAR_ID?.trim(),
     )
     return {
       authorized: false,

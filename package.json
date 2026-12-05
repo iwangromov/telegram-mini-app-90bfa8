@@ -1,14 +1,13 @@
 {
-  "name": "tma-client-booking",
+  "name": "tma-client-booking-node",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Telegram Mini App for internal client appointment scheduling via Google Calendar and Netlify Functions",
+  "description": "Telegram Mini App for client appointment scheduling via Google Calendar — self-hosted Node.js version",
   "scripts": {
-    "dev": "netlify dev"
+    "start": "node --experimental-strip-types server.mjs"
   },
   "dependencies": {
-    "@netlify/functions": "^6.1.2",
     "googleapis": "^190.0.0"
   }
 }

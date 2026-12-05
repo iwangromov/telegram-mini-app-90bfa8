@@ -123,8 +123,8 @@ function createCalendarClient(): {
   calendar: calendar_v3.Calendar
   calendarId: string
 } {
-  const calendarId = Netlify.env.get('GOOGLE_CALENDAR_ID')?.trim()
-  const serviceAccountRaw = Netlify.env.get('GOOGLE_SERVICE_ACCOUNT_JSON')?.trim()
+  const calendarId = process.env.GOOGLE_CALENDAR_ID?.trim()
+  const serviceAccountRaw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()
 
   if (!calendarId || !serviceAccountRaw) {
     throw new CalendarConfigError(
