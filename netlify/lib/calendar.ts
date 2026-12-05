@@ -1,17 +1,16 @@
 import { google, type calendar_v3 } from 'googleapis'
 import {
-  SLOT_STARTS,
   WORK_END_HOUR,
   WORK_START_HOUR,
   addDays,
   computeSlotBounds,
   formatRfc3339InTimeZone,
   formatTimeLabel,
+  getSlotStarts,
   isSlotStartTime,
   isValidDateStr,
   isWeekday,
   zonedDateTimeToUtcMs,
-  type SlotStartTime,
 } from './time.ts'
 
 export interface NormalizedEvent {
@@ -26,7 +25,7 @@ export interface NormalizedEvent {
 }
 
 export interface SlotItem {
-  startTime: SlotStartTime
+  startTime: string
   endTime: string
   status: 'free' | 'busy' | 'past'
   events: Array<{
@@ -226,7 +225,8 @@ export function buildDaySchedule(
   const dayWorkEndMs = zonedDateTimeToUtcMs(dateStr, WORK_END_HOUR, 0, timeZone)
   const daySpanMs = dayWorkEndMs - dayWorkStartMs
 
-  const slots: SlotItem[] = SLOT_STARTS.map((startTime) => {
+  const slotStarts = getSlotStarts()
+  const slots: SlotItem[] = slotStarts.map((startTime) => {
     const { startMs, endMs, endTimeLabel } = computeSlotBounds(
       dateStr,
       startTime,
@@ -320,7 +320,7 @@ export interface CreatedBooking {
   summary: string
   description: string
   date: string
-  startTime: SlotStartTime
+  startTime: string
   endTime: string
   htmlLink?: string
 }
@@ -342,7 +342,7 @@ export async function createBookingWithOverlapCheck(
   }
   if (!isSlotStartTime(startTime)) {
     throw new ValidationError(
-      'Допустимое время начала слота: 11:00, 12:30, 14:00 или 15:30.',
+      'Допустимое время начала слота с 11:00 до 15:30 с шагом 30 минут.',
     )
   }
   if (fullName.length < 2 || fullName.length > 120) {

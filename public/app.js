@@ -1,10 +1,16 @@
-const WEEKS_PER_BATCH = 4
-const SLOT_STARTS = ['11:00', '12:30', '14:00', '15:30']
-const SLOT_ENDS = {
-  '11:00': '12:30',
-  '12:30': '14:00',
-  '14:00': '15:30',
-  '15:30': '17:00',
+const WEEKS_PER_BATCH = 5
+const SLOT_STARTS = []
+const SLOT_ENDS = {}
+for (let m = 11 * 60; m + 90 <= 17 * 60; m += 30) {
+  const h = Math.floor(m / 60)
+  const min = m % 60
+  const startStr = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+  const endM = m + 90
+  const endH = Math.floor(endM / 60)
+  const endMin = endM % 60
+  const endStr = `${String(endH).padStart(2, '0')}:${String(endMin).padStart(2, '0')}`
+  SLOT_STARTS.push(startStr)
+  SLOT_ENDS[startStr] = endStr
 }
 
 const MONTHS_SHORT = [
@@ -79,7 +85,6 @@ const el = {
 
   viewCalendar: document.getElementById('view-calendar'),
   calendarSubtitle: document.getElementById('calendar-subtitle'),
-  calendarSummaryText: document.getElementById('calendar-summary-text'),
   calendarError: document.getElementById('calendar-error'),
   calendarErrorText: document.getElementById('calendar-error-text'),
   btnRetryCalendar: document.getElementById('btn-retry-calendar'),
@@ -695,30 +700,36 @@ function renderCalendarGrid() {
         )
         .join('')
 
-      let statusText = '—'
-      let statusClass = 'day-card__status--past'
-      if (isPast) {
-        statusText = 'Прошло'
-      } else if (schedule) {
-        if (schedule.freeCount > 0) {
-          statusText = `${schedule.freeCount}/${schedule.totalSlots} своб.`
-          statusClass =
-            schedule.freeCount >= 3
-              ? 'day-card__status--open'
-              : 'day-card__status--low'
+      let ariaStatus = isPast ? 'Прошло' : 'Свободно'
+      if (!isPast && schedule) {
+        if (schedule.freeCount === 0 && schedule.busyCount > 0) {
+          ariaStatus = 'Полностью занято'
         } else if (schedule.busyCount > 0) {
-          statusText = 'Занят'
-          statusClass = 'day-card__status--full'
-        } else {
-          statusText = 'Завершён'
-          statusClass = 'day-card__status--past'
+          ariaStatus = 'Частично занято'
         }
       }
 
       btn.setAttribute(
         'aria-label',
-        `${formatDayHeading(dateStr)}, ${statusText}`,
+        `${formatDayHeading(dateStr)}, ${ariaStatus}`,
       )
+
+      let trackHtml = ''
+      if (isPast) {
+        trackHtml = `<div class="day-card__track day-card__track--past"></div>`
+      } else if (schedule && schedule.freeCount === 0 && schedule.busyCount > 0) {
+        trackHtml = `<div class="day-card__track day-card__track--full"></div>`
+      } else if (schedule && schedule.busyIntervals && schedule.busyIntervals.length > 0) {
+        const segs = schedule.busyIntervals
+          .map(
+            (seg) =>
+              `<span class="day-card__busy-seg" style="left:${seg.leftPct}%;width:${seg.widthPct}%"></span>`,
+          )
+          .join('')
+        trackHtml = `<div class="day-card__track day-card__track--partial">${segs}</div>`
+      } else {
+        trackHtml = `<div class="day-card__track day-card__track--free"></div>`
+      }
 
       btn.innerHTML = `
         <div class="day-card__head">
@@ -731,8 +742,7 @@ function renderCalendarGrid() {
                 : ''
           }
         </div>
-        <div class="day-card__bars" aria-hidden="true">${barsHtml}</div>
-        <span class="day-card__status ${statusClass}">${statusText}</span>
+        ${trackHtml}
       `
 
       grid.appendChild(btn)
@@ -744,10 +754,6 @@ function renderCalendarGrid() {
 
   el.calendarWeeks.appendChild(frag)
 
-  el.calendarSummaryText.innerHTML =
-    totalUpcomingFree > 0
-      ? `Доступно <strong>${totalUpcomingFree}</strong> ${pluralize(totalUpcomingFree, ['слот', 'слота', 'слотов'])} в <strong>${totalUpcomingDaysWithSlots}</strong> ${pluralize(totalUpcomingDaysWithSlots, ['дне', 'днях', 'днях'])}`
-      : 'Свободных слотов в загруженном периоде нет'
 
   const endParts = parseDateParts(lastLoadedDate)
   el.loadedRangeNote.textContent = `Показано ${state.loadedWeeks} ${pluralize(state.loadedWeeks, ['неделя', 'недели', 'недель'])} · по ${endParts.d} ${MONTHS_GENITIVE[endParts.m - 1]}`
@@ -797,11 +803,11 @@ function renderDayView(dateStr) {
   }
 
   if (schedule.freeCount > 0) {
-    el.dayMeta.textContent = `Свободно ${schedule.freeCount} из ${schedule.totalSlots} слотов · занято ${schedule.busyCount}`
+    el.dayMeta.textContent = schedule.busyCount > 0 ? 'Есть свободные окна для записи' : 'День свободен'
   } else if (schedule.busyCount > 0) {
-    el.dayMeta.textContent = `Все рабочие слоты заняты (${schedule.busyCount}/${schedule.totalSlots})`
+    el.dayMeta.textContent = 'Все окна заняты'
   } else {
-    el.dayMeta.textContent = 'На сегодня рабочие слоты уже прошли'
+    el.dayMeta.textContent = 'Рабочие слоты на сегодня прошли'
   }
 
   // Timeline busy intervals

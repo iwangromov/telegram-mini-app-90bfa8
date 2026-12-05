@@ -559,59 +559,39 @@ button {
   flex-shrink: 0;
 }
 
-/* 4-slot micro bar inside each day card */
-.day-card__bars {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 2.5px;
-  margin: 8px 0 6px;
-}
-
-.day-card__bar {
-  height: 5px;
+/* Continuous occupancy track inside each day card (11:00–17:00) */
+.day-card__track {
+  position: relative;
+  width: 100%;
+  height: 8px;
   border-radius: 999px;
+  margin-top: 12px;
+  overflow: hidden;
   background: var(--border-strong);
 }
 
-.day-card__bar--free {
-  background: var(--free-color);
+.day-card__track--free {
+  background: color-mix(in srgb, var(--free-color) 85%, transparent);
 }
 
-.day-card__bar--busy {
+.day-card__track--full {
+  background: color-mix(in srgb, var(--busy-color) 85%, transparent);
+}
+
+.day-card__track--partial {
+  background: color-mix(in srgb, var(--free-color) 70%, var(--section-bg));
+}
+
+.day-card__track--past {
+  background: color-mix(in srgb, var(--hint) 25%, transparent);
+}
+
+.day-card__busy-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   background: var(--busy-color);
-  opacity: 0.72;
-}
-
-.day-card__bar--past {
-  background: var(--hint);
-  opacity: 0.28;
-}
-
-.day-card__status {
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.day-card__status--open {
-  color: var(--free-color);
-}
-
-.day-card__status--low {
-  color: var(--text);
-}
-
-.day-card__status--full {
-  color: var(--busy-color);
-}
-
-.day-card__status--past {
-  color: var(--hint);
-  font-weight: 500;
+  border-radius: 999px;
 }
 
 /* Skeleton Loader Cards */

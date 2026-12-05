@@ -1,10 +1,20 @@
 export const WORK_START_HOUR = 11
 export const WORK_END_HOUR = 17
 export const SLOT_DURATION_MINUTES = 90
-export const SLOT_STARTS = ['11:00', '12:30', '14:00', '15:30'] as const
+export const SLOT_STEP_MINUTES = 30
 export const DEFAULT_TIMEZONE = 'Europe/Moscow'
 
-export type SlotStartTime = (typeof SLOT_STARTS)[number]
+export function getSlotStarts(): string[] {
+  const starts: string[] = []
+  const startTotalMins = WORK_START_HOUR * 60
+  const endTotalMins = WORK_END_HOUR * 60
+  for (let m = startTotalMins; m + SLOT_DURATION_MINUTES <= endTotalMins; m += SLOT_STEP_MINUTES) {
+    const h = Math.floor(m / 60)
+    const min = m % 60
+    starts.push(`${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`)
+  }
+  return starts
+}
 
 export function getTimeZone(): string {
   const raw = process.env.CALENDAR_TIMEZONE?.trim()
@@ -28,8 +38,10 @@ export function isValidDateStr(dateStr: string): boolean {
   )
 }
 
-export function isSlotStartTime(value: string): value is SlotStartTime {
-  return (SLOT_STARTS as readonly string[]).includes(value)
+export function isSlotStartTime(value: string): boolean {
+  if (!value || typeof value !== 'string') return false
+  const starts = getSlotStarts()
+  return starts.includes(value)
 }
 
 export function getDayOfWeek(dateStr: string): number {
@@ -173,7 +185,7 @@ export function formatTimeLabel(utcMs: number, timeZone: string): string {
   return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
 }
 
-export function parseSlotStart(slotStart: SlotStartTime): {
+export function parseSlotStart(slotStart: string): {
   hour: number
   minute: number
 } {
@@ -183,7 +195,7 @@ export function parseSlotStart(slotStart: SlotStartTime): {
 
 export function computeSlotBounds(
   dateStr: string,
-  slotStart: SlotStartTime,
+  slotStart: string,
   timeZone: string,
 ): { startMs: number; endMs: number; endTimeLabel: string } {
   const { hour, minute } = parseSlotStart(slotStart)
