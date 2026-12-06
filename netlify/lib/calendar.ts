@@ -54,6 +54,7 @@ export interface DaySchedule {
   freeCount: number
   busyCount: number
   pastCount: number
+  independentFreeSlots: number
   slots: SlotItem[]
   busyIntervals: BusyInterval[]
 }
@@ -294,17 +295,31 @@ export function buildDaySchedule(
     else pastCount += 1
   }
 
+  // Compute independent free slots (max 4 per day)
+  let independentFreeSlots = 0
+  let lastFreeEndMs = dayWorkStartMs
+  for (const slot of slots) {
+    if (slot.status === 'free') {
+      if (slot.startMs >= lastFreeEndMs) {
+        independentFreeSlots += 1
+        lastFreeEndMs = slot.endMs
+      }
+    } else {
+      lastFreeEndMs = dayWorkStartMs
+    }
+  }
+
   return {
     date: dateStr,
     totalSlots: slots.length,
     freeCount,
     busyCount,
     pastCount,
+    independentFreeSlots,
     slots,
     busyIntervals,
   }
 }
-
 export interface BookingInput {
   date: string
   startTime: string

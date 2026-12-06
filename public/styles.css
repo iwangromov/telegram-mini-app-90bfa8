@@ -599,7 +599,11 @@ button {
   font-weight: 600;
   color: var(--text);
   margin-top: 8px;
-  text-align: left;
+  text-align: center;
+}
+
+.day-card--full .day-card__status {
+  color: var(--busy-color);
 }
 
 /* Skeleton Loader Cards */

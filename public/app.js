@@ -666,8 +666,8 @@ function renderCalendarGrid() {
       const parts = parseDateParts(dateStr)
 
       if (!isPast && schedule) {
-        totalUpcomingFree += schedule.freeCount
-        if (schedule.freeCount > 0) totalUpcomingDaysWithSlots += 1
+        totalUpcomingFree += schedule.independentFreeSlots
+        if (schedule.independentFreeSlots > 0) totalUpcomingDaysWithSlots += 1
       }
 
       const btn = document.createElement('button')
@@ -680,7 +680,7 @@ function renderCalendarGrid() {
       if (isPast) {
         btn.classList.add('day-card--past')
         btn.disabled = true
-      } else if (schedule && schedule.freeCount === 0 && schedule.busyCount > 0) {
+      } else if (schedule && schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
         btn.classList.add('day-card--full')
       }
 
@@ -694,10 +694,10 @@ function renderCalendarGrid() {
 
       let ariaStatus = isPast ? 'Прошло' : ''
       if (!isPast && schedule) {
-        if (schedule.freeCount === 0 && schedule.busyCount > 0) {
-          ariaStatus = 'Занят'
-        } else if (schedule.freeCount > 0) {
-          ariaStatus = `${schedule.freeCount} своб.`
+        if (schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
+          ariaStatus = 'Занято'
+        } else if (schedule.independentFreeSlots > 0) {
+          ariaStatus = `${schedule.independentFreeSlots} своб.`
         }
       }
 
@@ -709,7 +709,7 @@ function renderCalendarGrid() {
       let trackHtml = ''
       if (isPast) {
         trackHtml = `<div class="day-card__track day-card__track--past"></div>`
-      } else if (schedule && schedule.freeCount === 0 && schedule.busyCount > 0) {
+      } else if (schedule && schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
         trackHtml = `<div class="day-card__track day-card__track--full"></div>`
       } else if (schedule && schedule.busyIntervals && schedule.busyIntervals.length > 0) {
         const segs = schedule.busyIntervals
@@ -789,7 +789,7 @@ function renderDayView(dateStr) {
     return
   }
 
-  if (schedule.freeCount > 0) {
+  if (schedule.independentFreeSlots > 0) {
     el.dayMeta.textContent = schedule.busyCount > 0 ? 'Есть свободные окна для записи' : 'День свободен'
   } else if (schedule.busyCount > 0) {
     el.dayMeta.textContent = 'Все окна заняты'
@@ -841,7 +841,6 @@ function renderDayView(dateStr) {
       `
     } else if (slot.status === 'busy') {
       const firstEv = slot.events[0]
-      const extraCount = slot.events.length - 1
       const titleText = firstEv ? firstEv.summary : 'Занято'
       const timeRange = firstEv
         ? firstEv.isAllDay
@@ -849,7 +848,7 @@ function renderDayView(dateStr) {
           : `${firstEv.startLabel} – ${firstEv.endLabel}`
         : ''
       detailHtml = `
-        <div class="slot-card__detail">${escapeHtml(titleText)}${extraCount > 0 ? ` (+${extraCount})` : ''}</div>
+        <div class="slot-card__detail">${escapeHtml(titleText)}</div>
         ${timeRange ? `<div class="slot-card__event-meta">${escapeHtml(timeRange)}</div>` : ''}
       `
       badgeHtml = `
@@ -935,7 +934,7 @@ function setLoadMoreLoading(isLoading) {
   el.btnLoadMore.disabled = isLoading
   el.btnLoadMore.querySelector('.btn__label').textContent = isLoading
     ? 'Загрузка недель...'
-    : 'Загрузить ещё 4 недели'
+    : 'Загрузить ещё 6 недель'
 }
 
 function showCalendarError(message) {
@@ -1011,7 +1010,7 @@ function bindEvents() {
     const nearest = sortedDates.find((dateStr) => {
       if (dateStr < state.today) return false
       const day = state.days.get(dateStr)
-      return day && day.freeCount > 0
+      return day && day.independentFreeSlots > 0
     })
     if (nearest) {
       openDayView(nearest)
@@ -1181,7 +1180,7 @@ async function boot() {
     el.demoBanner.hidden = !state.demoMode
     el.calendarSubtitle.textContent = state.demoMode
       ? 'Пн–Пт · 11:00–17:00 · слот 1.5 ч · Демо'
-      : `Пн–Пт · 11:00–17:00 · ${state.timeZone}`
+      : 'Пн–Пт · 11:00–17:00 Мск'
 
     el.screenBoot.hidden = true
     el.screenApp.hidden = false
