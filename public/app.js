@@ -836,23 +836,21 @@ function renderDayView(dateStr) {
   el.daySlots.innerHTML = ''
   const frag = document.createDocumentFragment()
 
-  for (const slot of schedule.slots) {
-    const card = document.createElement('button')
-    card.type = 'button'
-    card.className = `slot-card slot-card--${slot.status}`
-    card.dataset.startTime = slot.startTime
-
-    if (slot.status !== 'free') {
-      card.disabled = true
-      card.setAttribute('aria-disabled', 'true')
-    }
-
-    let detailHtml = ''
-    let badgeHtml = ''
+  let i = 0
+  while (i < schedule.slots.length) {
+    const slot = schedule.slots[i]
 
     if (slot.status === 'free') {
-      detailHtml = `<div class="slot-card__detail">Свободное окно для записи</div>`
-      badgeHtml = `
+      // Render free slot
+      const card = document.createElement('button')
+      card.type = 'button'
+      card.className = 'slot-card slot-card--free'
+      card.dataset.startTime = slot.startTime
+      card.disabled = false
+      card.setAttribute('aria-disabled', 'false')
+
+      const detailHtml = `<div class="slot-card__detail">Свободное окно для записи</div>`
+      const badgeHtml = `
         <span class="slot-badge slot-badge--free">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -861,19 +859,71 @@ function renderDayView(dateStr) {
           <span>Записать</span>
         </span>
       `
-    } else if (slot.status === 'busy') {
-      const firstEv = slot.events[0]
-      const titleText = firstEv ? firstEv.summary : 'Занято'
-      const timeRange = firstEv
-        ? firstEv.isAllDay
-          ? 'Событие на весь день'
-          : `${firstEv.startLabel} – ${firstEv.endLabel}`
-        : ''
-      detailHtml = `
-        <div class="slot-card__detail">${escapeHtml(titleText)}</div>
-        ${timeRange ? `<div class="slot-card__event-meta">${escapeHtml(timeRange)}</div>` : ''}
+
+      card.innerHTML = `
+        <div class="slot-card__left">
+          <div class="slot-card__time-row">
+            <span class="slot-card__dot" aria-hidden="true"></span>
+            <span class="slot-card__time">${slot.startTime} – ${slot.endTime}</span>
+            <span class="slot-card__duration">1.5 ч</span>
+          </div>
+          ${detailHtml}
+        </div>
+        <div class="slot-card__right">${badgeHtml}</div>
       `
-      badgeHtml = `
+
+      frag.appendChild(card)
+      i++
+    } else if (slot.status === 'busy') {
+      // Collect consecutive busy slots
+      const busySlots = [slot]
+      let j = i + 1
+      while (j < schedule.slots.length && schedule.slots[j].status === 'busy') {
+        busySlots.push(schedule.slots[j])
+        j++
+      }
+
+      // Show single busy card for consecutive busy slots
+      const firstEv = busySlots[0].events[0]
+      const lastEv = busySlots[busySlots.length - 1].events[0]
+
+      // Build event list
+      const eventList = new Set()
+      for (const bs of busySlots) {
+        for (const ev of bs.events) {
+          eventList.add(ev.summary)
+        }
+      }
+      const uniqueEvents = Array.from(eventList)
+
+      // Determine time range
+      const startTime = firstEv
+        ? firstEv.isAllDay
+          ? 'Весь день'
+          : firstEv.startLabel
+        : busySlots[0].startTime
+      const endTime = lastEv
+        ? lastEv.isAllDay
+          ? ''
+          : lastEv.endLabel
+        : busySlots[busySlots.length - 1].endTime
+
+      let titleText = uniqueEvents.join(', ')
+      if (uniqueEvents.length > 1) {
+        titleText = `${uniqueEvents.length} событий: ${uniqueEvents.slice(0, 3).join(', ')}${uniqueEvents.length > 3 ? '...' : ''}`
+      }
+
+      const card = document.createElement('button')
+      card.type = 'button'
+      card.className = 'slot-card slot-card--busy'
+      card.disabled = true
+      card.setAttribute('aria-disabled', 'true')
+
+      const detailHtml = `
+        <div class="slot-card__detail">${escapeHtml(titleText)}</div>
+        ${endTime ? `<div class="slot-card__event-meta">${escapeHtml(startTime)} – ${escapeHtml(endTime)}</div>` : ''}
+      `
+      const badgeHtml = `
         <span class="slot-badge slot-badge--busy">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="11" width="16" height="10" rx="2"></rect>
@@ -882,24 +932,48 @@ function renderDayView(dateStr) {
           <span>Занято</span>
         </span>
       `
-    } else {
-      detailHtml = `<div class="slot-card__detail">Время слота уже прошло</div>`
-      badgeHtml = `<span class="slot-badge slot-badge--past">Прошло</span>`
-    }
 
-    card.innerHTML = `
-      <div class="slot-card__left">
-        <div class="slot-card__time-row">
-          <span class="slot-card__dot" aria-hidden="true"></span>
-          <span class="slot-card__time">${slot.startTime} – ${slot.endTime}</span>
-          <span class="slot-card__duration">1.5 ч</span>
+      card.innerHTML = `
+        <div class="slot-card__left">
+          <div class="slot-card__time-row">
+            <span class="slot-card__dot" aria-hidden="true"></span>
+            <span class="slot-card__time">${startTime}${endTime ? ' – ' + endTime : ''}</span>
+            <span class="slot-card__duration">${busySlots.length} слотов</span>
+          </div>
+          ${detailHtml}
         </div>
-        ${detailHtml}
-      </div>
-      <div class="slot-card__right">${badgeHtml}</div>
-    `
+        <div class="slot-card__right">${badgeHtml}</div>
+      `
 
-    frag.appendChild(card)
+      frag.appendChild(card)
+      i = j
+    } else {
+      // Past slot
+      const card = document.createElement('button')
+      card.type = 'button'
+      card.className = 'slot-card slot-card--past'
+      card.dataset.startTime = slot.startTime
+      card.disabled = true
+      card.setAttribute('aria-disabled', 'true')
+
+      const detailHtml = `<div class="slot-card__detail">Время слота уже прошло</div>`
+      const badgeHtml = `<span class="slot-badge slot-badge--past">Прошло</span>`
+
+      card.innerHTML = `
+        <div class="slot-card__left">
+          <div class="slot-card__time-row">
+            <span class="slot-card__dot" aria-hidden="true"></span>
+            <span class="slot-card__time">${slot.startTime} – ${slot.endTime}</span>
+            <span class="slot-card__duration">1.5 ч</span>
+          </div>
+          ${detailHtml}
+        </div>
+        <div class="slot-card__right">${badgeHtml}</div>
+      `
+
+      frag.appendChild(card)
+      i++
+    }
   }
 
   el.daySlots.appendChild(frag)

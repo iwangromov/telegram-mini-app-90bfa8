@@ -81,7 +81,11 @@ const server = http.createServer(async (req, res) => {
       res.end('Not found')
       return
     }
-    res.writeHead(200, { 'content-type': MIME[path.extname(filePath)] || 'application/octet-stream' })
+    const headers = {
+      'content-type': MIME[path.extname(filePath)] || 'application/octet-stream',
+      'cache-control': 'no-cache',
+    }
+    res.writeHead(200, headers)
     res.end(data)
   })
 })
