@@ -18,6 +18,14 @@ interface BookPayload {
   notes?: string
 }
 
+function isBookPayload(value: unknown): value is BookPayload {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const payload = value as Record<string, unknown>
+  return ['date', 'startTime', 'fullName', 'phone', 'notes'].every(
+    (field) => payload[field] === undefined || typeof payload[field] === 'string',
+  )
+}
+
 export default async (req: Request, _context: Context) => {
   if (req.method !== 'POST') {
     return Response.json(
@@ -44,7 +52,17 @@ export default async (req: Request, _context: Context) => {
 
   let body: BookPayload
   try {
-    body = (await req.json()) as BookPayload
+    const payload: unknown = await req.json()
+    if (!isBookPayload(payload)) {
+      return Response.json(
+        {
+          error: 'VALIDATION_ERROR',
+          message: 'Тело запроса должно быть объектом, а все поля — строками.',
+        },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
+    body = payload
   } catch {
     return Response.json(
       { error: 'INVALID_JSON', message: 'Некорректный формат запроса.' },
@@ -65,19 +83,26 @@ export default async (req: Request, _context: Context) => {
       timeZone,
     })
 
-    // Return refreshed schedule for the day so UI updates immediately
-    const events = await fetchEventsInRange(booking.date, booking.date, timeZone)
-    const daySchedule = buildDaySchedule(
-      booking.date,
-      events,
-      timeZone,
-      Date.now(),
-    )
+    // Booking is already created at this point. A refresh failure must not be
+    // reported as a booking failure, otherwise the administrator may retry it.
+    let daySchedule = null
+    try {
+      const events = await fetchEventsInRange(booking.date, booking.date, timeZone)
+      daySchedule = buildDaySchedule(
+        booking.date,
+        events,
+        timeZone,
+        Date.now(),
+      )
+    } catch (refreshError) {
+      console.error('[book] Schedule refresh failed after successful booking:', refreshError)
+    }
 
     return Response.json(
       {
         booking,
         day: daySchedule,
+        scheduleRefreshed: daySchedule !== null,
       },
       { status: 201, headers: { 'Cache-Control': 'no-store' } },
     )

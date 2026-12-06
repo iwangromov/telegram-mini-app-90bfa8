@@ -67,6 +67,7 @@ const state = {
   selectedDate: null,
   selectedSlotStart: null,
   loadingRange: false,
+  failedRange: null,
   submitting: false,
   toastTimer: null,
 }
@@ -421,7 +422,7 @@ async function checkAuth() {
 }
 
 async function loadWeeksRange(startWeekIndex, countWeeks) {
-  if (state.loadingRange) return
+  if (state.loadingRange) return false
   state.loadingRange = true
   hideCalendarError()
 
@@ -453,7 +454,7 @@ async function loadWeeksRange(startWeekIndex, countWeeks) {
       const data = await res.json().catch(() => ({}))
       if (res.status === 403) {
         showDeniedScreen(data.message || 'Доступ ограничен')
-        return
+        return false
       }
       if (!res.ok) {
         throw new Error(data.message || 'Не удалось загрузить расписание.')
@@ -466,10 +467,15 @@ async function loadWeeksRange(startWeekIndex, countWeeks) {
     }
 
     state.loadedWeeks = Math.max(state.loadedWeeks, startWeekIndex + countWeeks)
+    state.failedRange = null
     renderCalendarGrid()
+    return true
   } catch (err) {
+    state.failedRange = { startWeekIndex, countWeeks }
     removeSkeletonWeeks()
+    if (state.loadedWeeks > 0) renderCalendarGrid()
     showCalendarError(err.message || 'Ошибка сети при загрузке календаря.')
+    return false
   } finally {
     state.loadingRange = false
     setLoadMoreLoading(false)
@@ -481,10 +487,11 @@ async function refreshAllLoadedWeeks() {
   el.btnRefreshCalendar.classList.add('is-spinning')
   try {
     const totalWeeks = Math.max(WEEKS_PER_BATCH, state.loadedWeeks)
-    await loadWeeksRange(0, totalWeeks)
-    showToast('Расписание обновлено', 'default')
-  } catch (err) {
-    showToast(err.message || 'Не удалось обновить расписание', 'error')
+    const updated = await loadWeeksRange(0, totalWeeks)
+    showToast(
+      updated ? 'Расписание обновлено' : 'Не удалось обновить расписание',
+      updated ? 'default' : 'error',
+    )
   } finally {
     el.btnRefreshCalendar.classList.remove('is-spinning')
   }
@@ -505,7 +512,7 @@ async function refreshSingleDay(dateStr, showFeedback = false) {
       const data = await res.json().catch(() => ({}))
       if (res.status === 403) {
         showDeniedScreen('Доступ ограничен')
-        return
+        return false
       }
       if (!res.ok) {
         throw new Error(data.message || 'Не удалось обновить день.')
@@ -520,8 +527,10 @@ async function refreshSingleDay(dateStr, showFeedback = false) {
     }
     renderCalendarGrid()
     if (showFeedback) showToast('День обновлён', 'default')
+    return true
   } catch (err) {
     showToast(err.message || 'Ошибка обновления', 'error')
+    return false
   } finally {
     el.btnRefreshDay.classList.remove('is-spinning')
   }
@@ -836,6 +845,7 @@ function renderDayView(dateStr) {
   el.daySlots.innerHTML = ''
   const frag = document.createDocumentFragment()
 
+  const renderedBusyEventIds = new Set()
   let i = 0
   while (i < schedule.slots.length) {
     const slot = schedule.slots[i]
@@ -875,78 +885,47 @@ function renderDayView(dateStr) {
       frag.appendChild(card)
       i++
     } else if (slot.status === 'busy') {
-      // Collect consecutive busy slots
-      const busySlots = [slot]
-      let j = i + 1
-      while (j < schedule.slots.length && schedule.slots[j].status === 'busy') {
-        busySlots.push(schedule.slots[j])
-        j++
-      }
+      // One calendar event can overlap several candidate slots. Render it only once,
+      // but never merge distinct events, even when their summaries are identical.
+      for (const ev of slot.events) {
+        if (renderedBusyEventIds.has(ev.id)) continue
+        renderedBusyEventIds.add(ev.id)
 
-      // Show single busy card for consecutive busy slots
-      const firstEv = busySlots[0].events[0]
-      const lastEv = busySlots[busySlots.length - 1].events[0]
+        const startTime = ev.isAllDay ? 'Весь день' : ev.startLabel
+        const endTime = ev.isAllDay ? '' : ev.endLabel
+        const timeText = endTime ? `${startTime} – ${endTime}` : startTime
 
-      // Build event list
-      const eventList = new Set()
-      for (const bs of busySlots) {
-        for (const ev of bs.events) {
-          eventList.add(ev.summary)
-        }
-      }
-      const uniqueEvents = Array.from(eventList)
+        const card = document.createElement('button')
+        card.type = 'button'
+        card.className = 'slot-card slot-card--busy'
+        card.disabled = true
+        card.setAttribute('aria-disabled', 'true')
 
-      // Determine time range
-      const startTime = firstEv
-        ? firstEv.isAllDay
-          ? 'Весь день'
-          : firstEv.startLabel
-        : busySlots[0].startTime
-      const endTime = lastEv
-        ? lastEv.isAllDay
-          ? ''
-          : lastEv.endLabel
-        : busySlots[busySlots.length - 1].endTime
+        const badgeHtml = `
+          <span class="slot-badge slot-badge--busy">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+              <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+            </svg>
+            <span>Занято</span>
+          </span>
+        `
 
-      let titleText = uniqueEvents.join(', ')
-      if (uniqueEvents.length > 1) {
-        titleText = `${uniqueEvents.length} событий: ${uniqueEvents.slice(0, 3).join(', ')}${uniqueEvents.length > 3 ? '...' : ''}`
-      }
-
-      const card = document.createElement('button')
-      card.type = 'button'
-      card.className = 'slot-card slot-card--busy'
-      card.disabled = true
-      card.setAttribute('aria-disabled', 'true')
-
-      const detailHtml = `
-        <div class="slot-card__detail">${escapeHtml(titleText)}</div>
-        ${endTime ? `<div class="slot-card__event-meta">${escapeHtml(startTime)} – ${escapeHtml(endTime)}</div>` : ''}
-      `
-      const badgeHtml = `
-        <span class="slot-badge slot-badge--busy">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="11" width="16" height="10" rx="2"></rect>
-            <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
-          </svg>
-          <span>Занято</span>
-        </span>
-      `
-
-      card.innerHTML = `
-        <div class="slot-card__left">
-          <div class="slot-card__time-row">
-            <span class="slot-card__dot" aria-hidden="true"></span>
-            <span class="slot-card__time">${startTime}${endTime ? ' – ' + endTime : ''}</span>
-            <span class="slot-card__duration">${busySlots.length} слотов</span>
+        card.innerHTML = `
+          <div class="slot-card__left">
+            <div class="slot-card__time-row">
+              <span class="slot-card__dot" aria-hidden="true"></span>
+              <span class="slot-card__time">${escapeHtml(timeText)}</span>
+              <span class="slot-card__duration">Событие</span>
+            </div>
+            <div class="slot-card__detail">${escapeHtml(ev.summary)}</div>
           </div>
-          ${detailHtml}
-        </div>
-        <div class="slot-card__right">${badgeHtml}</div>
-      `
+          <div class="slot-card__right">${badgeHtml}</div>
+        `
 
-      frag.appendChild(card)
-      i = j
+        frag.appendChild(card)
+      }
+      i++
     } else {
       // Past slot
       const card = document.createElement('button')
@@ -1093,7 +1072,7 @@ function bindEvents() {
     openBookingSheet(state.selectedDate, slotBtn.dataset.startTime)
   })
 
-  // Load next 4 weeks
+  // Load next 6 weeks
   el.btnLoadMore.addEventListener('click', () => {
     haptic('impact', 'light')
     loadWeeksRange(state.loadedWeeks, WEEKS_PER_BATCH)
@@ -1121,7 +1100,8 @@ function bindEvents() {
     refreshAllLoadedWeeks()
   })
   el.btnRetryCalendar.addEventListener('click', () => {
-    loadWeeksRange(state.loadedWeeks === 0 ? 0 : state.loadedWeeks, WEEKS_PER_BATCH)
+    const range = state.failedRange || { startWeekIndex: 0, countWeeks: WEEKS_PER_BATCH }
+    loadWeeksRange(range.startWeekIndex, range.countWeeks)
   })
 
   // Day view navigation
@@ -1217,7 +1197,7 @@ function bindEvents() {
 
     setSubmitLoading(true)
     try {
-      await submitBooking({
+      const result = await submitBooking({
         date: state.selectedDate,
         startTime: state.selectedSlotStart,
         fullName,
@@ -1225,13 +1205,20 @@ function bindEvents() {
         notes,
       })
 
+      let scheduleUpdated = result.scheduleRefreshed !== false
+      if (!scheduleUpdated) {
+        scheduleUpdated = await refreshSingleDay(state.selectedDate, false)
+      }
+
       haptic('notify', 'success')
       closeSheet('sheet-booking')
       renderDayView(state.selectedDate)
       renderCalendarGrid()
       showToast(
-        `Запись создана: ${state.selectedSlotStart}–${SLOT_ENDS[state.selectedSlotStart]}`,
-        'success',
+        scheduleUpdated
+          ? `Запись создана: ${state.selectedSlotStart}–${SLOT_ENDS[state.selectedSlotStart]}`
+          : 'Запись создана, но расписание не обновилось. Нажмите «Обновить».',
+        scheduleUpdated ? 'success' : 'default',
       )
     } catch (err) {
       haptic('notify', 'error')
@@ -1262,9 +1249,11 @@ async function boot() {
 
     if (!data.authorized && !data.demoMode) {
       const customMsg =
-        status === 403 && data.reason === 'NO_TELEGRAM_USER'
-          ? 'Откройте приложение внутри Telegram. Доступ разрешён только администраторам из белого списка.'
-          : 'Доступ ограничен. Ваш Telegram ID не найден в списке администраторов.'
+        data.reason === 'TELEGRAM_BOT_TOKEN_REQUIRED'
+          ? 'Сервер не настроен: для безопасной авторизации задайте TELEGRAM_BOT_TOKEN.'
+          : status === 403 && data.reason === 'NO_TELEGRAM_USER'
+            ? 'Откройте приложение внутри Telegram. Доступ разрешён только администраторам из белого списка.'
+            : 'Доступ ограничен. Ваш Telegram ID не найден в списке администраторов.'
       showDeniedScreen(customMsg, data.user?.id)
       return
     }

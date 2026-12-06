@@ -36,16 +36,26 @@ const server = http.createServer(async (req, res) => {
   if (fn) {
     try {
       // Netlify Functions expect a Web Fetch Request; Node gives IncomingMessage.
-      const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
-      const body = Buffer.concat(chunks)
-
-      // Limit body size to prevent DoS
-      if (body.length > 10_000) {
+      const declaredLength = Number(req.headers['content-length'] || 0)
+      if (Number.isFinite(declaredLength) && declaredLength > 10_000) {
+        req.resume()
         res.writeHead(413, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE', message: 'Размер запроса превышает 10 КБ' }))
         return
       }
+
+      const chunks = []
+      let bodyLength = 0
+      for await (const chunk of req) {
+        bodyLength += chunk.length
+        if (bodyLength > 10_000) {
+          res.writeHead(413, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE', message: 'Размер запроса превышает 10 КБ' }))
+          return
+        }
+        chunks.push(chunk)
+      }
+      const body = Buffer.concat(chunks)
 
       const headers = new Headers()
       for (const [key, value] of Object.entries(req.headers)) {
@@ -69,7 +79,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   // static files from public/
-  let rel = decodeURIComponent(url.pathname)
+  let rel
+  try {
+    rel = decodeURIComponent(url.pathname)
+  } catch {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('Bad request')
+    return
+  }
   if (rel === '/' || rel === '') rel = '/index.html'
   const filePath = path.join(PUBLIC_DIR, rel)
   if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
@@ -84,6 +101,8 @@ const server = http.createServer(async (req, res) => {
     const headers = {
       'content-type': MIME[path.extname(filePath)] || 'application/octet-stream',
       'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
     }
     res.writeHead(200, headers)
     res.end(data)
