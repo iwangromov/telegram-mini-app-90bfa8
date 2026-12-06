@@ -27,6 +27,8 @@ export interface NormalizedEvent {
 export interface SlotItem {
   startTime: string
   endTime: string
+  startMs: number
+  endMs: number
   status: 'free' | 'busy' | 'past'
   events: Array<{
     id: string
@@ -250,6 +252,8 @@ export function buildDaySchedule(
     return {
       startTime,
       endTime: endTimeLabel,
+      startMs,
+      endMs,
       status,
       events: overlapping.map((ev) => ({
         id: ev.id,

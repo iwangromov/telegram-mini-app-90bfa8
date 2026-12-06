@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Telegram Mini App for client appointment scheduling via Google Calendar — self-hosted Node.js version",
   "scripts": {
-    "start": "node --experimental-strip-types server.mjs"
+    "start": "node --experimental-strip-types server.mjs",
+    "build": "echo 'Frontend build step (placeholder)'"
   },
   "dependencies": {
     "googleapis": "^190.0.0"

@@ -39,6 +39,14 @@ const server = http.createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       const body = Buffer.concat(chunks)
+
+      // Limit body size to prevent DoS
+      if (body.length > 10_000) {
+        res.writeHead(413, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE', message: 'Размер запроса превышает 10 КБ' }))
+        return
+      }
+
       const headers = new Headers()
       for (const [key, value] of Object.entries(req.headers)) {
         if (Array.isArray(value)) value.forEach((v) => headers.append(key, v))
@@ -55,7 +63,7 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       console.error('[server] function error:', err)
       res.writeHead(500, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ error: 'INTERNAL_ERROR', message: String(err) }))
+      res.end(JSON.stringify({ error: 'INTERNAL_ERROR', message: 'Внутренняя ошибка сервера' }))
     }
     return
   }
@@ -64,7 +72,7 @@ const server = http.createServer(async (req, res) => {
   let rel = decodeURIComponent(url.pathname)
   if (rel === '/' || rel === '') rel = '/index.html'
   const filePath = path.join(PUBLIC_DIR, rel)
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403); res.end('Forbidden'); return
   }
   fs.readFile(filePath, (err, data) => {

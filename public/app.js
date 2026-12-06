@@ -349,6 +349,8 @@ function buildDemoDaySchedule(dateStr) {
     return {
       startTime,
       endTime: SLOT_ENDS[startTime],
+      startMs: startMin * 60_000,
+      endMs: endMin * 60_000,
       status,
       events: overlapping.map((ev) => ({
         id: ev.id,
@@ -380,12 +382,27 @@ function buildDemoDaySchedule(dateStr) {
       }
     })
 
+  // Compute independent free slots (max 4 per day)
+  let independentFreeSlots = 0
+  let lastFreeEndMin = dayStart
+  for (const slot of slots) {
+    if (slot.status === 'free') {
+      if (slot.startMs >= lastFreeEndMin * 60_000) {
+        independentFreeSlots += 1
+        lastFreeEndMin = slot.endMs / 60_000
+      }
+    } else {
+      lastFreeEndMin = dayStart
+    }
+  }
+
   return {
     date: dateStr,
     totalSlots: slots.length,
     freeCount: slots.filter((s) => s.status === 'free').length,
     busyCount: slots.filter((s) => s.status === 'busy').length,
     pastCount: slots.filter((s) => s.status === 'past').length,
+    independentFreeSlots,
     slots,
     busyIntervals,
   }
@@ -466,6 +483,8 @@ async function refreshAllLoadedWeeks() {
     const totalWeeks = Math.max(WEEKS_PER_BATCH, state.loadedWeeks)
     await loadWeeksRange(0, totalWeeks)
     showToast('Расписание обновлено', 'default')
+  } catch (err) {
+    showToast(err.message || 'Не удалось обновить расписание', 'error')
   } finally {
     el.btnRefreshCalendar.classList.remove('is-spinning')
   }
@@ -698,6 +717,9 @@ function renderCalendarGrid() {
           ariaStatus = 'Занято'
         } else if (schedule.independentFreeSlots > 0) {
           ariaStatus = `${schedule.independentFreeSlots} своб.`
+        } else if (isToday) {
+          // If today but no free slots (all passed), show as "passed"
+          ariaStatus = 'Прошло'
         }
       }
 
