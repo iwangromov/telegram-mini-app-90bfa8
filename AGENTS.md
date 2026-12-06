@@ -15,15 +15,16 @@ Internal Telegram Mini App (TMA) for two administrators to book 1.5-hour client 
 - `public/app.js` — Client state management, Telegram WebApp SDK lifecycle (`ready`, `expand`, `BackButton`, `HapticFeedback`, `themeChanged`), weekday grid rendering, day timeline, booking form validation, and unconfigured demo preview fallback.
 - `netlify/functions/auth.mts` (`GET /api/auth`) — Checks Telegram admin whitelist and reports configuration/demo status.
 - `netlify/functions/events.mts` (`GET /api/events?start=YYYY-MM-DD&end=YYYY-MM-DD`) — Authenticated endpoint returning per-day slot availability and busy intervals from Google Calendar.
-- `netlify/functions/book.mts` (`POST /api/book`) — Authenticated endpoint that validates input, re-queries Google Calendar for 1.5-hour overlaps, returns `409 Conflict` on race conditions, or inserts the event (`Запись: [ФИО] ([Телефон])`).
-- `netlify/lib/auth.ts` — Shared auth logic (whitelist parsing + optional HMAC-SHA256 verification of Telegram `initData` when `TELEGRAM_BOT_TOKEN` is set).
+- `netlify/functions/book.mts` (`POST /api/book`) — Authenticated endpoint that validates runtime input types, re-queries Google Calendar for 1.5-hour overlaps, returns `409 Conflict` when an overlap is found, or inserts the event (`Запись: [ФИО] ([Телефон])`).
+- `netlify/lib/auth.ts` — Shared auth logic (whitelist parsing + mandatory HMAC-SHA256 verification of Telegram `initData`, including required `auth_date` freshness checks).
 - `netlify/lib/calendar.ts` — Google Calendar Service Account client (supports raw JSON, escaped `\n`, or Base64 JSON), event normalization (including all-day events), slot builder, and booking creation with overlap check.
-- `netlify/lib/time.ts` — Zero-dependency IANA timezone math (`Intl.DateTimeFormat`) for `11:00–17:00` slots (`11:00`, `12:30`, `14:00`, `15:30`, strictly 90 minutes) and RFC3339 timestamp formatting.
+- `netlify/lib/time.ts` — Zero-dependency IANA timezone math (`Intl.DateTimeFormat`) for `11:00–17:00` slots (90-minute bookings with starts every 30 minutes) and RFC3339 timestamp formatting.
 
 ## Conventions & Non-Obvious Decisions
 
 1. **Shared backend modules live in `netlify/lib/`** (not inside `netlify/functions/`) so Netlify does not deploy helper files as public endpoints.
-2. **Environment variables are always read via `Netlify.env.get()`**, never `process.env`.
-3. **Strict security boundary for Demo Mode**: Unconfigured demo preview mode is only returned when `ALLOWED_TELEGRAM_IDS` AND Google Calendar credentials are both unset. Real `/api/events` and `/api/book` endpoints always reject unauthenticated requests (`403` when configured, `503` when unconfigured).
+2. **Environment variables are read via `process.env`** so the same modules work in Netlify Functions and the standalone Node.js server.
+3. **Strict security boundary for Demo Mode**: Unconfigured demo preview mode is only returned when `ALLOWED_TELEGRAM_IDS` AND Google Calendar credentials are both unset. Real `/api/events` and `/api/book` endpoints always reject unauthenticated requests. When the whitelist is enabled, `TELEGRAM_BOT_TOKEN` is mandatory; user-ID headers are never sufficient for authorization.
 4. **All-day & cross-boundary events**: `fetchEventsInRange` pads Google Calendar queries by 1 day on each side and converts `start.date`/`end.date` all-day events in `CALENDAR_TIMEZONE` so all-day blocks never leak across midnight due to UTC offsets.
 5. **No emojis in UI**: All icons are crisp inline SVGs.
+6. **Known booking race**: The overlap check and Google Calendar insert are not atomic. Concurrent requests can both pass the check and create overlapping events. This is an accepted low-frequency operational risk for the two administrators and is documented in README.md; do not describe `409` as a guarantee against simultaneous requests.

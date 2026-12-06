@@ -4,10 +4,22 @@
   "private": true,
   "type": "module",
   "description": "Telegram Mini App for client appointment scheduling via Google Calendar — self-hosted Node.js version",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
-    "start": "node --experimental-strip-types server.mjs"
+    "dev": "node --experimental-strip-types --env-file-if-exists=.env --watch server.mjs",
+    "start": "node --experimental-strip-types --env-file-if-exists=.env server.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
   },
   "dependencies": {
     "googleapis": "^190.0.0"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^6.1.2",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
   }
 }

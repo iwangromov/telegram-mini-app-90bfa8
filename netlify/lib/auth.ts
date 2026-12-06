@@ -18,6 +18,7 @@ export interface AuthResult {
 }
 
 const INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
+const INIT_DATA_MAX_FUTURE_SKEW_SECONDS = 60
 
 export function getMissingEnvVars(): string[] {
   const missing: string[] = []
@@ -29,6 +30,9 @@ export function getMissingEnvVars(): string[] {
   }
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()) {
     missing.push('GOOGLE_SERVICE_ACCOUNT_JSON')
+  }
+  if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) {
+    missing.push('TELEGRAM_BOT_TOKEN')
   }
   return missing
 }
@@ -81,12 +85,21 @@ function verifyTelegramInitDataHmac(
     return { valid: false, user: null, reason: 'INVALID_HASH' }
   }
 
-  const authDate = Number(params.get('auth_date') || 0)
-  if (authDate > 0) {
-    const ageSeconds = Math.floor(Date.now() / 1000) - authDate
-    if (ageSeconds > INIT_DATA_MAX_AGE_SECONDS) {
-      return { valid: false, user: null, reason: 'EXPIRED_INIT_DATA' }
-    }
+  const authDateRaw = params.get('auth_date') || ''
+  if (!/^\d+$/.test(authDateRaw)) {
+    return { valid: false, user: null, reason: 'MISSING_AUTH_DATE' }
+  }
+
+  const authDate = Number(authDateRaw)
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  if (!Number.isSafeInteger(authDate) || authDate <= 0) {
+    return { valid: false, user: null, reason: 'INVALID_AUTH_DATE' }
+  }
+  if (authDate > nowSeconds + INIT_DATA_MAX_FUTURE_SKEW_SECONDS) {
+    return { valid: false, user: null, reason: 'AUTH_DATE_IN_FUTURE' }
+  }
+  if (nowSeconds - authDate > INIT_DATA_MAX_AGE_SECONDS) {
+    return { valid: false, user: null, reason: 'EXPIRED_INIT_DATA' }
   }
 
   const entries: string[] = []
@@ -134,41 +147,21 @@ export function authenticateRequest(req: Request): AuthResult {
   const headerUserId = req.headers.get('x-telegram-user-id')?.trim() || ''
   const headerUserName = req.headers.get('x-telegram-user-name')?.trim() || ''
 
-  // Extract Telegram user info
-  let user: TelegramUserInfo | null = null
-  let hmacFailedReason: string | undefined
-
-  if (strictHmac) {
-    const verified = verifyTelegramInitDataHmac(initData, botToken)
-    if (verified.valid) {
-      user = verified.user
-    } else {
-      hmacFailedReason = verified.reason
-      // For UX only (showing ID on denied screen), extract unverified ID without granting access
-      user =
-        parseUserFromInitData(initData) ||
-        (/^\d+$/.test(headerUserId) ? { id: headerUserId } : null)
-    }
-  } else {
-    user = parseUserFromInitData(initData)
-    if (!user && /^\d+$/.test(headerUserId)) {
-      let decodedName: string | undefined
-      if (headerUserName) {
-        try {
-          decodedName = decodeURIComponent(headerUserName)
-        } catch {
-          decodedName = headerUserName
-        }
-      }
-      user = {
-        id: headerUserId,
-        firstName: decodedName,
+  // This information is unverified and is used only on the denied screen.
+  let user = parseUserFromInitData(initData)
+  if (!user && /^\d+$/.test(headerUserId)) {
+    let decodedName: string | undefined
+    if (headerUserName) {
+      try {
+        decodedName = decodeURIComponent(headerUserName)
+      } catch {
+        decodedName = headerUserName
       }
     }
+    user = { id: headerUserId, firstName: decodedName }
   }
 
-  // If ALLOWED_TELEGRAM_IDS is not configured yet:
-  // Never grant access to real Google Calendar endpoints; offer UI preview mode only if Google Calendar isn't configured either.
+  // Demo mode never grants access to the real Google Calendar endpoints.
   if (allowedIds.size === 0) {
     const hasCalendarConfig = Boolean(
       process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim() &&
@@ -185,24 +178,39 @@ export function authenticateRequest(req: Request): AuthResult {
     }
   }
 
-  if (strictHmac && hmacFailedReason) {
+  // A whitelist entry is not proof of identity. Real mode always requires HMAC.
+  if (!botToken) {
+    return {
+      authorized: false,
+      configured: false,
+      demoMode: false,
+      strictHmac: false,
+      missingEnv,
+      user,
+      reason: 'TELEGRAM_BOT_TOKEN_REQUIRED',
+    }
+  }
+
+  const verified = verifyTelegramInitDataHmac(initData, botToken)
+  if (!verified.valid) {
     return {
       authorized: false,
       configured: true,
       demoMode: false,
-      strictHmac,
+      strictHmac: true,
       missingEnv,
       user,
-      reason: hmacFailedReason,
+      reason: verified.reason,
     }
   }
 
+  user = verified.user
   if (!user || !allowedIds.has(user.id)) {
     return {
       authorized: false,
       configured: true,
       demoMode: false,
-      strictHmac,
+      strictHmac: true,
       missingEnv,
       user,
       reason: user ? 'NOT_IN_WHITELIST' : 'NO_TELEGRAM_USER',
@@ -213,7 +221,7 @@ export function authenticateRequest(req: Request): AuthResult {
     authorized: true,
     configured: true,
     demoMode: false,
-    strictHmac,
+    strictHmac: true,
     missingEnv,
     user,
   }
