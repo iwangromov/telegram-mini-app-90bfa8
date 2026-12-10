@@ -5,8 +5,10 @@ import test from 'node:test'
 import { createGroupParticipantsHandler } from '../netlify/functions/group-participants.mts'
 import { createDeleteRecordHandler } from '../netlify/functions/records.mts'
 import {
+  buildBookingSummary,
   buildGroupParticipantEvent,
   getDeletionPolicy,
+  isSingleWordGroupBooking,
   parseGroupParticipantPayload,
 } from '../netlify/lib/records.ts'
 
@@ -67,6 +69,18 @@ async function call(handler, method, path, body) {
 }
 
 const refreshedDay = async (date) => ({ date, groups: [] })
+
+test('single-word Сборная without a phone creates a group instead of an individual summary', () => {
+  assert.equal(isSingleWordGroupBooking('Сборная'), true)
+  assert.equal(isSingleWordGroupBooking('  сборная  ', ''), true)
+  assert.equal(isSingleWordGroupBooking('Сборная', '+7 900 000-00-00'), false)
+  assert.equal(isSingleWordGroupBooking('Сборная группа'), false)
+  assert.equal(isSingleWordGroupBooking('Сборная Иванова'), false)
+  assert.equal(buildBookingSummary('Сборная'), 'Сборная')
+  assert.equal(buildBookingSummary('Сборная', '+7 900 000-00-00'), 'Запись: Сборная (+7 900 000-00-00)')
+  assert.equal(buildBookingSummary('Сборная группа'), 'Запись: Сборная группа')
+  assert.equal(buildBookingSummary('Иванов Иван'), 'Запись: Иванов Иван')
+})
 
 test('participant event inherits group time and stores a transparent parent link', () => {
   const payload = participantPayload()

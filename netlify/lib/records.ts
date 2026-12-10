@@ -40,6 +40,19 @@ export function isGroupEvent(event: calendar_v3.Schema$Event): boolean {
   return GROUP_TITLES.has(title)
 }
 
+export function isSingleWordGroupBooking(fullName: string, phone = ''): boolean {
+  return (
+    fullName.trim().toLocaleLowerCase('ru-RU') === 'сборная' && !phone.trim()
+  )
+}
+
+export function buildBookingSummary(fullName: string, phone = ''): string {
+  if (isSingleWordGroupBooking(fullName, phone)) return 'Сборная'
+  return phone.trim()
+    ? `Запись: ${fullName.trim()} (${phone.trim()})`
+    : `Запись: ${fullName.trim()}`
+}
+
 export function isGroupPhoneParticipant(
   event: calendar_v3.Schema$Event,
 ): boolean {

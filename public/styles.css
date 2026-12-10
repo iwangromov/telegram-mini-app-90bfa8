@@ -1164,6 +1164,12 @@ button {
   color: var(--hint);
 }
 
+.field__hint {
+  color: var(--hint);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .field__input,
 .field__textarea {
   width: 100%;
