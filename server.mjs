@@ -1,4 +1,4 @@
-// Unified Node.js HTTP server that exposes the three Netlify Functions as plain endpoints.
+// Unified Node.js HTTP server that exposes the Netlify Functions as plain endpoints.
 // Static frontend is served from ./public
 import http from 'node:http'
 import fs from 'node:fs'
@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import authFn from './netlify/functions/auth.mts'
 import eventsFn from './netlify/functions/events.mts'
 import bookFn from './netlify/functions/book.mts'
+import groupParticipantsFn from './netlify/functions/group-participants.mts'
+import recordsFn from './netlify/functions/records.mts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = path.join(__dirname, 'public')
@@ -17,6 +19,8 @@ const routes = {
   '/api/auth': authFn,
   '/api/events': eventsFn,
   '/api/book': bookFn,
+  '/api/group-participants': groupParticipantsFn,
+  '/api/records': recordsFn,
 }
 
 const MIME = {
