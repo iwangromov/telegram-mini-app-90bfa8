@@ -628,9 +628,12 @@ async function submitBooking(payload) {
       throw err
     }
 
-    const summary = payload.phone
-      ? `Запись: ${payload.fullName} (${payload.phone})`
-      : `Запись: ${payload.fullName}`
+    const isGroup = payload.fullName.trim().toLocaleLowerCase('ru-RU') === 'сборная' && !payload.phone.trim()
+    const summary = isGroup
+      ? 'Сборная'
+      : payload.phone
+        ? `Запись: ${payload.fullName} (${payload.phone})`
+        : `Запись: ${payload.fullName}`
     events.push({
       id: `demo-created-${Date.now()}`,
       summary,
@@ -640,8 +643,8 @@ async function submitBooking(payload) {
       startLabel: payload.startTime,
       endLabel: SLOT_ENDS[payload.startTime],
       isAllDay: false,
-      kind: 'individual',
-      canDelete: true,
+      kind: isGroup ? 'group' : 'individual',
+      canDelete: !isGroup,
     })
     state.demoEvents.set(payload.date, events)
     const updatedDay = buildDemoDaySchedule(payload.date)
@@ -1529,7 +1532,7 @@ function bindEvents() {
       renderCalendarGrid()
       showToast(
         scheduleUpdated
-          ? `Запись создана: ${state.selectedSlotStart}–${SLOT_ENDS[state.selectedSlotStart]}`
+          ? `${result.summary === 'Сборная' ? 'Группа «Сборная» создана' : 'Запись создана'}: ${state.selectedSlotStart}–${SLOT_ENDS[state.selectedSlotStart]}`
           : 'Запись создана, но расписание не обновилось. Нажмите «Обновить».',
         scheduleUpdated ? 'success' : 'default',
       )

@@ -1,5 +1,6 @@
 import { google, type calendar_v3 } from 'googleapis'
 import {
+  buildBookingSummary,
   getParticipantContact,
   isGroupEvent,
   isGroupPhoneParticipant,
@@ -477,9 +478,7 @@ export async function createBookingWithOverlapCheck(
 
   const { calendar, calendarId } = createCalendarClient()
 
-  const summary = phone
-    ? `Запись: ${fullName} (${phone})`
-    : `Запись: ${fullName}`
+  const summary = buildBookingSummary(fullName, phone)
 
   const descriptionLines: string[] = []
   if (notes) {
