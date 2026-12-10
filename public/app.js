@@ -66,9 +66,12 @@ const state = {
   demoEvents: new Map(), // dateStr -> DemoEvent[] (only used in unconfigured preview mode)
   selectedDate: null,
   selectedSlotStart: null,
+  selectedGroupId: null,
+  pendingDelete: null,
   loadingRange: false,
   failedRange: null,
   submitting: false,
+  deleting: false,
   toastTimer: null,
 }
 
@@ -116,6 +119,24 @@ const el = {
   inputNotes: document.getElementById('input-notes'),
   btnSubmitBooking: document.getElementById('btn-submit-booking'),
 
+  sheetGroupParticipant: document.getElementById('sheet-group-participant'),
+  groupSlotBadge: document.getElementById('group-slot-badge'),
+  groupParticipantForm: document.getElementById('group-participant-form'),
+  groupFormError: document.getElementById('group-form-error'),
+  groupFullName: document.getElementById('group-full-name'),
+  groupFullNameError: document.getElementById('group-full-name-error'),
+  groupPhone: document.getElementById('group-phone'),
+  groupPhoneError: document.getElementById('group-phone-error'),
+  groupNotes: document.getElementById('group-notes'),
+  btnSubmitGroupParticipant: document.getElementById('btn-submit-group-participant'),
+  sheetDelete: document.getElementById('sheet-delete'),
+  deleteRecordName: document.getElementById('delete-record-name'),
+  deleteRecordType: document.getElementById('delete-record-type'),
+  deleteRecordTime: document.getElementById('delete-record-time'),
+  deleteFormError: document.getElementById('delete-form-error'),
+  btnCancelDelete: document.getElementById('btn-cancel-delete'),
+  btnConfirmDelete: document.getElementById('btn-confirm-delete'),
+
   sheetSetup: document.getElementById('sheet-setup'),
   toast: document.getElementById('toast'),
 }
@@ -132,6 +153,10 @@ function initTelegramSdk() {
     tg.BackButton?.onClick(() => {
       if (!el.sheetBooking.hidden) {
         closeSheet('sheet-booking')
+      } else if (!el.sheetGroupParticipant.hidden) {
+        closeSheet('sheet-group-participant')
+      } else if (!el.sheetDelete.hidden) {
+        closeSheet('sheet-delete')
       } else if (!el.sheetSetup.hidden) {
         closeSheet('sheet-setup')
       } else if (!el.viewDay.hidden) {
@@ -158,7 +183,11 @@ function syncTelegramTheme() {
 function updateTelegramBackButton() {
   if (!tg?.BackButton) return
   const shouldShow =
-    !el.sheetBooking.hidden || !el.sheetSetup.hidden || !el.viewDay.hidden
+    !el.sheetBooking.hidden ||
+    !el.sheetGroupParticipant.hidden ||
+    !el.sheetDelete.hidden ||
+    !el.sheetSetup.hidden ||
+    !el.viewDay.hidden
   if (shouldShow) {
     tg.BackButton.show()
   } else {
@@ -290,6 +319,8 @@ function seedDemoWeekdays(weekdates) {
         startLabel: startTime,
         endLabel: endTime,
         isAllDay: false,
+        kind: 'individual',
+        canDelete: true,
       })
     }
 
@@ -314,12 +345,50 @@ function seedDemoWeekdays(weekdates) {
         startLabel: '13:00',
         endLabel: '14:15',
         isAllDay: false,
+        kind: 'other',
+        canDelete: false,
       })
     } else if (pattern === 4) {
       addSlotEvent(0, 2)
       addSlotEvent(3, 7)
     }
     // pattern === 5: completely free day
+
+    if (getDayOfWeek(dateStr) === 1) {
+      const groupId = `demo-group-${dateStr}`
+      dayEvents.push({
+        id: groupId,
+        summary: 'Сборная группа',
+        description: 'Групповое посещение',
+        startMin: 14 * 60,
+        endMin: 15 * 60 + 30,
+        startLabel: '14:00',
+        endLabel: '15:30',
+        isAllDay: false,
+        kind: 'group',
+        canDelete: false,
+      })
+      const demoParticipants = [
+        { fullName: 'Соколова Марина', phone: '+7 916 482-19-04', notes: 'Записана по телефону' },
+        { fullName: 'Ковалёв Дмитрий', phone: '+7 903 715-63-28', notes: '' },
+      ]
+      for (const [index, participant] of demoParticipants.entries()) {
+        dayEvents.push({
+          id: `${groupId}-participant-${index + 1}`,
+          summary: `Сборная · ${participant.fullName}`,
+          description: '',
+          startMin: 14 * 60,
+          endMin: 15 * 60 + 30,
+          startLabel: '14:00',
+          endLabel: '15:30',
+          isAllDay: false,
+          kind: 'group-phone',
+          parentEventId: groupId,
+          participant,
+          canDelete: true,
+        })
+      }
+    }
 
     state.demoEvents.set(dateStr, dayEvents)
   }
@@ -332,6 +401,15 @@ function timeToMinutes(hhmm) {
 
 function buildDemoDaySchedule(dateStr) {
   const events = state.demoEvents.get(dateStr) || []
+  const blockingEvents = events.filter((ev) => ev.kind !== 'group-phone')
+  const groups = blockingEvents
+    .filter((ev) => ev.kind === 'group')
+    .map((group) => ({
+      ...group,
+      participants: events
+        .filter((ev) => ev.kind === 'group-phone' && ev.parentEventId === group.id)
+        .map((ev) => ({ id: ev.id, ...ev.participant })),
+    }))
   const now = new Date()
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
   const isToday = dateStr === state.today
@@ -340,11 +418,12 @@ function buildDemoDaySchedule(dateStr) {
   const slots = SLOT_STARTS.map((startTime) => {
     const startMin = timeToMinutes(startTime)
     const endMin = startMin + 90
-    const overlapping = events.filter(
+    const overlapping = blockingEvents.filter(
       (ev) => ev.startMin < endMin && ev.endMin > startMin,
     )
     let status = 'free'
-    if (overlapping.length > 0) status = 'busy'
+    if (overlapping.some((ev) => ev.kind === 'group')) status = 'group'
+    else if (overlapping.length > 0) status = 'busy'
     else if (isPastDay || (isToday && startMin < nowMinutes)) status = 'past'
 
     return {
@@ -353,21 +432,14 @@ function buildDemoDaySchedule(dateStr) {
       startMs: startMin * 60_000,
       endMs: endMin * 60_000,
       status,
-      events: overlapping.map((ev) => ({
-        id: ev.id,
-        summary: ev.summary,
-        description: ev.description,
-        startLabel: ev.startLabel,
-        endLabel: ev.endLabel,
-        isAllDay: ev.isAllDay,
-      })),
+      events: overlapping,
     }
   })
 
   const dayStart = 11 * 60
   const dayEnd = 17 * 60
   const span = dayEnd - dayStart
-  const busyIntervals = events
+  const busyIntervals = blockingEvents
     .filter((ev) => ev.startMin < dayEnd && ev.endMin > dayStart)
     .map((ev) => {
       const cStart = Math.max(ev.startMin, dayStart)
@@ -380,6 +452,7 @@ function buildDemoDaySchedule(dateStr) {
         leftPct: Number((((cStart - dayStart) / span) * 100).toFixed(2)),
         widthPct: Number((((cEnd - cStart) / span) * 100).toFixed(2)),
         isAllDay: ev.isAllDay,
+        kind: ev.kind,
       }
     })
 
@@ -401,11 +474,12 @@ function buildDemoDaySchedule(dateStr) {
     date: dateStr,
     totalSlots: slots.length,
     freeCount: slots.filter((s) => s.status === 'free').length,
-    busyCount: slots.filter((s) => s.status === 'busy').length,
+    busyCount: slots.filter((s) => s.status === 'busy' || s.status === 'group').length,
     pastCount: slots.filter((s) => s.status === 'past').length,
     independentFreeSlots,
     slots,
     busyIntervals,
+    groups,
   }
 }
 
@@ -542,7 +616,7 @@ async function submitBooking(payload) {
     const startMin = timeToMinutes(payload.startTime)
     const endMin = startMin + 90
     const conflict = events.some(
-      (ev) => ev.startMin < endMin && ev.endMin > startMin,
+      (ev) => ev.kind !== 'group-phone' && ev.startMin < endMin && ev.endMin > startMin,
     )
     if (conflict) {
       const day = buildDemoDaySchedule(payload.date)
@@ -566,6 +640,8 @@ async function submitBooking(payload) {
       startLabel: payload.startTime,
       endLabel: SLOT_ENDS[payload.startTime],
       isAllDay: false,
+      kind: 'individual',
+      canDelete: true,
     })
     state.demoEvents.set(payload.date, events)
     const updatedDay = buildDemoDaySchedule(payload.date)
@@ -608,6 +684,83 @@ async function submitBooking(payload) {
   if (data.day) {
     state.days.set(payload.date, data.day)
   }
+  return data
+}
+
+async function submitGroupParticipant(payload) {
+  if (state.demoMode) {
+    const events = state.demoEvents.get(payload.date) || []
+    const parent = events.find(
+      (ev) => ev.id === payload.parentEventId && ev.kind === 'group',
+    )
+    if (!parent) throw new Error('Группа не найдена. Обновите расписание.')
+    events.push({
+      id: `demo-participant-${Date.now()}`,
+      summary: `Сборная · ${payload.fullName}`,
+      description: payload.notes,
+      startMin: parent.startMin,
+      endMin: parent.endMin,
+      startLabel: parent.startLabel,
+      endLabel: parent.endLabel,
+      isAllDay: false,
+      kind: 'group-phone',
+      parentEventId: parent.id,
+      participant: {
+        fullName: payload.fullName,
+        phone: payload.phone,
+        notes: payload.notes,
+      },
+      canDelete: true,
+    })
+    state.demoEvents.set(payload.date, events)
+    const day = buildDemoDaySchedule(payload.date)
+    state.days.set(payload.date, day)
+    return { ok: true, day, scheduleRefreshed: true }
+  }
+
+  const res = await fetch('/api/group-participants', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 403 && data.error === 'ACCESS_DENIED') {
+    showDeniedScreen('Доступ ограничен')
+    throw new Error('Доступ ограничен')
+  }
+  if (!res.ok) throw new Error(data.message || 'Не удалось добавить участника.')
+  if (data.day) state.days.set(payload.date, data.day)
+  return data
+}
+
+async function deleteRecord(payload) {
+  if (state.demoMode) {
+    const events = state.demoEvents.get(payload.date) || []
+    const existing = events.find((ev) => ev.id === payload.eventId)
+    if (existing && !['individual', 'group-phone'].includes(existing.kind)) {
+      throw new Error('Это событие нельзя удалить через мини-апп.')
+    }
+    state.demoEvents.set(
+      payload.date,
+      events.filter((ev) => ev.id !== payload.eventId),
+    )
+    const day = buildDemoDaySchedule(payload.date)
+    state.days.set(payload.date, day)
+    return { ok: true, day, scheduleRefreshed: true, alreadyDeleted: !existing }
+  }
+
+  const res = await fetch('/api/records', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 403 && data.error === 'ACCESS_DENIED') {
+    showDeniedScreen('Доступ ограничен')
+    throw new Error('Доступ ограничен')
+  }
+  if (!res.ok) throw new Error(data.message || 'Не удалось удалить запись.')
+  if (data.day) state.days.set(payload.date, data.day)
   return data
 }
 
@@ -741,12 +894,12 @@ function renderCalendarGrid() {
       if (isPast) {
         trackHtml = `<div class="day-card__track day-card__track--past"></div>`
       } else if (schedule && schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
-        trackHtml = `<div class="day-card__track day-card__track--full"></div>`
+        trackHtml = `<div class="day-card__track ${schedule.groups?.length ? 'day-card__track--group' : 'day-card__track--full'}"></div>`
       } else if (schedule && schedule.busyIntervals && schedule.busyIntervals.length > 0) {
         const segs = schedule.busyIntervals
           .map(
             (seg) =>
-              `<span class="day-card__busy-seg" style="left:${seg.leftPct}%;width:${seg.widthPct}%"></span>`,
+              `<span class="day-card__busy-seg ${seg.kind === 'group' ? 'day-card__busy-seg--group' : ''}" style="left:${seg.leftPct}%;width:${seg.widthPct}%"></span>`,
           )
           .join('')
         trackHtml = `<div class="day-card__track day-card__track--partial">${segs}</div>`
@@ -809,6 +962,58 @@ function renderDayLoadingState(dateStr) {
   el.daySlots.innerHTML = ''
 }
 
+function deleteButtonHtml(eventId, label) {
+  return `
+    <button type="button" class="delete-btn" data-delete-event-id="${escapeHtml(eventId)}" aria-label="Удалить ${escapeHtml(label)}" title="Удалить запись">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v5"></path><path d="M14 11v5"></path>
+      </svg>
+    </button>`
+}
+
+function createGroupCard(group) {
+  const card = document.createElement('article')
+  card.className = 'group-card'
+  card.dataset.groupId = group.id
+  const timeText = group.isAllDay
+    ? 'Весь день'
+    : `${group.startLabel} – ${group.endLabel}`
+  const participants = group.participants || []
+  const countLabel = `${participants.length} ${pluralize(participants.length, ['участник', 'участника', 'участников'])}`
+  const participantsHtml = participants.length
+    ? `<ul class="group-card__participants">${participants
+        .map(
+          (participant) => `
+            <li class="group-participant">
+              <div class="group-participant__info">
+                <span class="group-participant__name">${escapeHtml(participant.fullName)}</span>
+                <span class="group-participant__phone">${escapeHtml(participant.phone)}</span>
+                ${participant.notes ? `<span class="group-participant__notes">${escapeHtml(participant.notes)}</span>` : ''}
+              </div>
+              ${deleteButtonHtml(participant.id, `участника ${participant.fullName}`)}
+            </li>`,
+        )
+        .join('')}</ul>`
+    : '<p class="group-card__empty">Телефонных участников пока нет</p>'
+
+  card.innerHTML = `
+    <div class="group-card__header">
+      <span class="group-card__time">${escapeHtml(timeText)}</span>
+      <span class="slot-badge slot-badge--group">Сборная</span>
+    </div>
+    <h4 class="group-card__title">${escapeHtml(group.summary)}</h4>
+    <div class="group-card__participants-head">
+      <span>Записано по телефону</span>
+      <span class="group-card__count">${countLabel}</span>
+    </div>
+    ${participantsHtml}
+    <button type="button" class="group-card__add" data-add-group-id="${escapeHtml(group.id)}">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+      Записать по телефону
+    </button>`
+  return card
+}
+
 function renderDayView(dateStr) {
   const schedule = state.days.get(dateStr)
   el.dayTitle.textContent = formatDayHeading(dateStr)
@@ -832,7 +1037,7 @@ function renderDayView(dateStr) {
   el.dayTimelineBusy.innerHTML = ''
   for (const seg of schedule.busyIntervals || []) {
     const bar = document.createElement('div')
-    bar.className = 'timeline-busy-seg'
+    bar.className = `timeline-busy-seg ${seg.kind === 'group' ? 'timeline-busy-seg--group' : ''}`
     bar.style.left = `${seg.leftPct}%`
     bar.style.width = `${seg.widthPct}%`
     bar.title = seg.isAllDay
@@ -844,6 +1049,9 @@ function renderDayView(dateStr) {
   // Slot cards
   el.daySlots.innerHTML = ''
   const frag = document.createDocumentFragment()
+  for (const group of schedule.groups || []) {
+    frag.appendChild(createGroupCard(group))
+  }
 
   const renderedBusyEventIds = new Set()
   let i = 0
@@ -884,10 +1092,11 @@ function renderDayView(dateStr) {
 
       frag.appendChild(card)
       i++
-    } else if (slot.status === 'busy') {
+    } else if (slot.status === 'busy' || slot.status === 'group') {
       // One calendar event can overlap several candidate slots. Render it only once,
       // but never merge distinct events, even when their summaries are identical.
       for (const ev of slot.events) {
+        if (ev.kind === 'group') continue // Rendered above as an expanded blue card.
         if (renderedBusyEventIds.has(ev.id)) continue
         renderedBusyEventIds.add(ev.id)
 
@@ -895,11 +1104,8 @@ function renderDayView(dateStr) {
         const endTime = ev.isAllDay ? '' : ev.endLabel
         const timeText = endTime ? `${startTime} – ${endTime}` : startTime
 
-        const card = document.createElement('button')
-        card.type = 'button'
+        const card = document.createElement('article')
         card.className = 'slot-card slot-card--busy'
-        card.disabled = true
-        card.setAttribute('aria-disabled', 'true')
 
         const badgeHtml = `
           <span class="slot-badge slot-badge--busy">
@@ -920,7 +1126,10 @@ function renderDayView(dateStr) {
             </div>
             <div class="slot-card__detail">${escapeHtml(ev.summary)}</div>
           </div>
-          <div class="slot-card__right">${badgeHtml}</div>
+          <div class="slot-card__right ${ev.canDelete ? 'slot-card__right--actions' : ''}">
+            ${badgeHtml}
+            ${ev.canDelete ? deleteButtonHtml(ev.id, ev.summary) : ''}
+          </div>
         `
 
         frag.appendChild(card)
@@ -975,6 +1184,98 @@ function openBookingSheet(dateStr, startTime) {
   requestAnimationFrame(() => {
     el.inputFullName.focus()
   })
+}
+
+function openGroupParticipantSheet(groupId) {
+  const schedule = state.days.get(state.selectedDate)
+  const group = schedule?.groups?.find((item) => item.id === groupId)
+  if (!group || !state.selectedDate) {
+    showToast('Группа не найдена. Обновите расписание.', 'error')
+    return
+  }
+  state.selectedGroupId = groupId
+  const groupTime = group.isAllDay
+    ? 'Весь день'
+    : `${group.startLabel}–${group.endLabel}`
+  el.groupSlotBadge.textContent = `${formatDayHeading(state.selectedDate)} · ${groupTime}`
+  el.groupParticipantForm.reset()
+  el.groupFormError.hidden = true
+  el.groupFullNameError.hidden = true
+  el.groupPhoneError.hidden = true
+  el.groupFullName.classList.remove('is-invalid')
+  el.groupPhone.classList.remove('is-invalid')
+  el.sheetGroupParticipant.hidden = false
+  updateTelegramBackButton()
+  haptic('impact', 'light')
+  requestAnimationFrame(() => el.groupFullName.focus())
+}
+
+function findDeletableRecord(eventId) {
+  const schedule = state.days.get(state.selectedDate)
+  if (!schedule || !state.selectedDate) return null
+  for (const group of schedule.groups || []) {
+    const participant = (group.participants || []).find((item) => item.id === eventId)
+    if (participant) {
+      return {
+        eventId,
+        date: state.selectedDate,
+        name: participant.fullName,
+        type: `Участник «${group.summary}» · ${participant.phone}`,
+        time: `${formatDayHeading(state.selectedDate)} · ${group.isAllDay ? 'Весь день' : `${group.startLabel}–${group.endLabel}`}`,
+      }
+    }
+  }
+  const seen = new Set()
+  for (const slot of schedule.slots || []) {
+    for (const event of slot.events || []) {
+      if (event.id !== eventId || seen.has(event.id) || !event.canDelete) continue
+      seen.add(event.id)
+      return {
+        eventId,
+        date: state.selectedDate,
+        name: event.summary,
+        type: 'Индивидуальная запись',
+        time: `${formatDayHeading(state.selectedDate)} · ${event.startLabel}${event.endLabel ? `–${event.endLabel}` : ''}`,
+      }
+    }
+  }
+  return null
+}
+
+function openDeleteSheet(eventId) {
+  const record = findDeletableRecord(eventId)
+  if (!record) {
+    showToast('Запись не найдена или удаление запрещено.', 'error')
+    return
+  }
+  state.pendingDelete = record
+  el.deleteRecordName.textContent = record.name
+  el.deleteRecordType.textContent = record.type
+  el.deleteRecordTime.textContent = record.time
+  el.deleteFormError.hidden = true
+  el.deleteFormError.textContent = ''
+  el.sheetDelete.hidden = false
+  updateTelegramBackButton()
+  haptic('impact', 'light')
+}
+
+function setGroupSubmitLoading(isLoading) {
+  state.submitting = isLoading
+  el.btnSubmitGroupParticipant.disabled = isLoading
+  el.btnSubmitGroupParticipant.querySelector('.btn__spinner').hidden = !isLoading
+  el.btnSubmitGroupParticipant.querySelector('.btn__label').textContent = isLoading
+    ? 'Добавляем...'
+    : 'Добавить участника'
+}
+
+function setDeleteLoading(isLoading) {
+  state.deleting = isLoading
+  el.btnConfirmDelete.disabled = isLoading
+  el.btnCancelDelete.disabled = isLoading
+  el.btnConfirmDelete.querySelector('.btn__spinner').hidden = !isLoading
+  el.btnConfirmDelete.querySelector('.btn__label').textContent = isLoading
+    ? 'Удаляем...'
+    : 'Удалить запись'
 }
 
 function openSetupSheet() {
@@ -1065,8 +1366,18 @@ function bindEvents() {
     openDayView(card.dataset.date)
   })
 
-  // Slot card click (event delegation)
+  // Slot, group and deletion clicks (event delegation)
   el.daySlots.addEventListener('click', (event) => {
+    const deleteBtn = event.target.closest('[data-delete-event-id]')
+    if (deleteBtn) {
+      openDeleteSheet(deleteBtn.dataset.deleteEventId)
+      return
+    }
+    const addGroupBtn = event.target.closest('[data-add-group-id]')
+    if (addGroupBtn) {
+      openGroupParticipantSheet(addGroupBtn.dataset.addGroupId)
+      return
+    }
     const slotBtn = event.target.closest('.slot-card--free[data-start-time]')
     if (!slotBtn || slotBtn.disabled || !state.selectedDate) return
     openBookingSheet(state.selectedDate, slotBtn.dataset.startTime)
@@ -1141,6 +1452,8 @@ function bindEvents() {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (!el.sheetBooking.hidden) closeSheet('sheet-booking')
+      if (!el.sheetGroupParticipant.hidden) closeSheet('sheet-group-participant')
+      if (!el.sheetDelete.hidden) closeSheet('sheet-delete')
       if (!el.sheetSetup.hidden) closeSheet('sheet-setup')
     }
   })
@@ -1231,6 +1544,104 @@ function bindEvents() {
       }
     } finally {
       setSubmitLoading(false)
+    }
+  })
+
+  el.groupFullName.addEventListener('input', () => {
+    el.groupFullName.classList.remove('is-invalid')
+    el.groupFullNameError.hidden = true
+  })
+  el.groupPhone.addEventListener('input', () => {
+    el.groupPhone.classList.remove('is-invalid')
+    el.groupPhoneError.hidden = true
+  })
+
+  el.groupParticipantForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (state.submitting || !state.selectedDate || !state.selectedGroupId) return
+    const fullName = el.groupFullName.value.trim()
+    const phone = el.groupPhone.value.trim()
+    const notes = el.groupNotes.value.trim()
+    el.groupFormError.hidden = true
+    el.groupFullNameError.hidden = true
+    el.groupPhoneError.hidden = true
+    el.groupFullName.classList.remove('is-invalid')
+    el.groupPhone.classList.remove('is-invalid')
+
+    if (fullName.length < 2) {
+      el.groupFullName.classList.add('is-invalid')
+      el.groupFullNameError.textContent = 'Укажите ФИО участника (минимум 2 символа).'
+      el.groupFullNameError.hidden = false
+      el.groupFullName.focus()
+      return
+    }
+    if (!phone) {
+      el.groupPhone.classList.add('is-invalid')
+      el.groupPhoneError.textContent = 'Укажите телефон участника.'
+      el.groupPhoneError.hidden = false
+      el.groupPhone.focus()
+      return
+    }
+
+    const date = state.selectedDate
+    setGroupSubmitLoading(true)
+    try {
+      const result = await submitGroupParticipant({
+        parentEventId: state.selectedGroupId,
+        date,
+        fullName,
+        phone,
+        notes,
+      })
+      let scheduleUpdated = result.scheduleRefreshed !== false
+      if (!scheduleUpdated) scheduleUpdated = await refreshSingleDay(date, false)
+      haptic('notify', 'success')
+      closeSheet('sheet-group-participant')
+      renderDayView(date)
+      renderCalendarGrid()
+      showToast(
+        scheduleUpdated
+          ? `Участник добавлен: ${fullName}`
+          : 'Участник добавлен, но список не обновился. Нажмите «Обновить».',
+        scheduleUpdated ? 'success' : 'default',
+      )
+    } catch (err) {
+      haptic('notify', 'error')
+      el.groupFormError.textContent = err.message || 'Не удалось добавить участника.'
+      el.groupFormError.hidden = false
+    } finally {
+      setGroupSubmitLoading(false)
+    }
+  })
+
+  el.btnConfirmDelete.addEventListener('click', async () => {
+    if (state.deleting || !state.pendingDelete) return
+    const record = { ...state.pendingDelete }
+    el.deleteFormError.hidden = true
+    setDeleteLoading(true)
+    try {
+      const result = await deleteRecord({ eventId: record.eventId, date: record.date })
+      let scheduleUpdated = result.scheduleRefreshed !== false
+      if (!scheduleUpdated) scheduleUpdated = await refreshSingleDay(record.date, false)
+      haptic('notify', 'success')
+      closeSheet('sheet-delete')
+      state.pendingDelete = null
+      renderDayView(record.date)
+      renderCalendarGrid()
+      showToast(
+        scheduleUpdated
+          ? result.alreadyDeleted
+            ? 'Запись уже была удалена'
+            : 'Запись удалена'
+          : 'Запись удалена, но список не обновился. Нажмите «Обновить».',
+        scheduleUpdated ? 'success' : 'default',
+      )
+    } catch (err) {
+      haptic('notify', 'error')
+      el.deleteFormError.textContent = err.message || 'Не удалось удалить запись.'
+      el.deleteFormError.hidden = false
+    } finally {
+      setDeleteLoading(false)
     }
   })
 }

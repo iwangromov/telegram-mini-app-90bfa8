@@ -1341,3 +1341,228 @@ button {
     transform: translate(-50%, 0);
   }
 }
+
+
+/* Group sessions and record deletion */
+:root {
+  --group-color: #2878d0;
+  --group-bg: color-mix(in srgb, #2878d0 10%, var(--section-bg));
+  --group-border: color-mix(in srgb, #2878d0 30%, transparent);
+}
+
+.day-card__bar--group,
+.day-card__track--group,
+.day-card__busy-seg--group,
+.timeline-busy-seg--group {
+  background: var(--group-color);
+}
+
+.slot-badge--group {
+  background: color-mix(in srgb, var(--group-color) 14%, transparent);
+  color: var(--group-color);
+}
+
+.group-card {
+  padding: 15px;
+  border: 1px solid var(--group-border);
+  border-radius: var(--radius-lg);
+  background: var(--group-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.group-card__header,
+.group-card__meta,
+.group-card__participants-head,
+.group-participant,
+.group-card__add {
+  display: flex;
+  align-items: center;
+}
+
+.group-card__header {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.group-card__time {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--group-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.group-card__title {
+  margin: 7px 0 12px;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.group-card__participants-head {
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 11px;
+  border-top: 1px solid var(--group-border);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.group-card__count {
+  color: var(--group-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.group-card__participants {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-participant {
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--section-bg) 84%, transparent);
+}
+
+.group-participant__info {
+  min-width: 0;
+}
+
+.group-participant__name,
+.group-participant__phone,
+.group-participant__notes {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.group-participant__name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.group-participant__phone {
+  margin-top: 2px;
+  color: var(--group-color);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.group-participant__notes {
+  margin-top: 4px;
+  color: var(--hint);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.group-card__empty {
+  margin: 10px 0 0;
+  color: var(--hint);
+  font-size: 13px;
+}
+
+.group-card__add {
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--group-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--section-bg) 65%, transparent);
+  color: var(--group-color);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+}
+
+.delete-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.delete-btn:disabled {
+  opacity: 0.5;
+}
+
+.slot-card__right--actions {
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+}
+
+.slot-card--busy .delete-btn {
+  background: color-mix(in srgb, var(--section-bg) 68%, transparent);
+}
+
+.sheet__panel--compact {
+  max-height: 75dvh;
+}
+
+.delete-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid var(--busy-border);
+  border-radius: var(--radius-md);
+  background: var(--busy-bg);
+}
+
+.delete-summary__name {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.delete-summary__type,
+.delete-summary__time {
+  color: var(--hint);
+  font-size: 13px;
+}
+
+.delete-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.btn--ghost {
+  border: 1px solid var(--border-strong);
+  background: var(--section-bg);
+  color: var(--text);
+}
+
+.btn--danger {
+  background: var(--destructive);
+  color: #ffffff;
+}
+
+@media (max-width: 360px) {
+  .slot-card__duration,
+  .slot-card--busy .slot-badge {
+    display: none;
+  }
+
+  .delete-actions {
+    grid-template-columns: 1fr;
+  }
+}

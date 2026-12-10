@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildDaySchedule } from '../netlify/lib/calendar.ts'
+import { buildDaySchedule, normalizeGoogleEvent } from '../netlify/lib/calendar.ts'
 import {
   computeSlotBounds,
   getSlotStarts,
@@ -103,4 +103,99 @@ test('separate events keep distinct IDs even when summaries match', () => {
     uniqueEvents.map((event) => `${event.startLabel}–${event.endLabel}`),
     ['11:00–12:30', '13:00–14:30', '15:30–17:00'],
   )
+})
+
+
+function rawTimedEvent(id, summary, startTime, endTime, extra = {}) {
+  return {
+    id,
+    summary,
+    start: { dateTime: `${DATE}T${startTime}:00+03:00` },
+    end: { dateTime: `${DATE}T${endTime}:00+03:00` },
+    ...extra,
+  }
+}
+
+test('only the two exact group titles are recognized', () => {
+  assert.equal(normalizeGoogleEvent(rawTimedEvent('g1', 'Сборная', '14:00', '15:30'), TIME_ZONE).kind, 'group')
+  assert.equal(normalizeGoogleEvent(rawTimedEvent('g2', '  сборная группа ', '14:00', '15:30'), TIME_ZONE).kind, 'group')
+  assert.equal(normalizeGoogleEvent(rawTimedEvent('g3', 'Сборная группа № 2', '14:00', '15:30'), TIME_ZONE).kind, 'other')
+  assert.equal(normalizeGoogleEvent(rawTimedEvent('g4', 'Сборная по телефону', '14:00', '15:30'), TIME_ZONE).kind, 'other')
+})
+
+test('linked transparent participants are read while unrelated transparent events stay hidden', () => {
+  const participant = normalizeGoogleEvent(rawTimedEvent('p1', 'Сборная · Иванов Иван', '14:00', '15:30', {
+    transparency: 'transparent',
+    description: 'Телефон: +7 900 000-00-00\nКомментарий',
+    extendedProperties: { private: { recordType: 'group-phone', parentEventId: 'group-1' } },
+  }), TIME_ZONE)
+  assert.equal(participant.kind, 'group-phone')
+  assert.equal(participant.parentEventId, 'group-1')
+  assert.equal(participant.participant.phone, '+7 900 000-00-00')
+  assert.equal(participant.participant.notes, 'Комментарий')
+  assert.equal(normalizeGoogleEvent(rawTimedEvent('free', 'Не блокирует', '14:00', '15:30', {
+    transparency: 'transparent',
+  }), TIME_ZONE), null)
+})
+
+test('group blocks individual slots once and phone participants do not affect availability', () => {
+  const parent = normalizeGoogleEvent(rawTimedEvent('group-1', 'Сборная', '14:00', '15:30'), TIME_ZONE)
+  const participant = normalizeGoogleEvent(rawTimedEvent('participant-1', 'Сборная · Иванов Иван', '14:00', '15:30', {
+    transparency: 'transparent',
+    extendedProperties: { private: { recordType: 'group-phone', parentEventId: 'group-1' } },
+  }), TIME_ZONE)
+  const parentOnly = buildDaySchedule(DATE, [parent], TIME_ZONE, nowAtStartOfDay())
+  const withParticipant = buildDaySchedule(DATE, [parent, participant], TIME_ZONE, nowAtStartOfDay())
+
+  assert.equal(parentOnly.busyCount, 5)
+  assert.equal(withParticipant.busyCount, parentOnly.busyCount)
+  assert.equal(withParticipant.freeCount, parentOnly.freeCount)
+  assert.equal(withParticipant.independentFreeSlots, parentOnly.independentFreeSlots)
+  assert.equal(withParticipant.slots.filter((slot) => slot.status === 'group').length, 5)
+  assert.equal(withParticipant.busyIntervals.length, 1)
+  assert.equal(withParticipant.busyIntervals[0].kind, 'group')
+  assert.equal(withParticipant.groups.length, 1)
+  assert.equal(withParticipant.groups[0].participants.length, 1)
+})
+
+test('participants attach only to their parent and multiple groups never mix', () => {
+  const group1 = normalizeGoogleEvent(rawTimedEvent('group-1', 'Сборная', '11:00', '12:30'), TIME_ZONE)
+  const group2 = normalizeGoogleEvent(rawTimedEvent('group-2', 'Сборная группа', '14:00', '15:30'), TIME_ZONE)
+  const makeParticipant = (id, parentEventId) => normalizeGoogleEvent(rawTimedEvent(id, `Сборная · ${id}`, '14:00', '15:30', {
+    transparency: 'transparent',
+    extendedProperties: { private: { recordType: 'group-phone', parentEventId } },
+  }), TIME_ZONE)
+  const day = buildDaySchedule(DATE, [
+    group1,
+    group2,
+    makeParticipant('p1', 'group-1'),
+    makeParticipant('p2', 'group-2'),
+    makeParticipant('orphan', 'missing-group'),
+  ], TIME_ZONE, nowAtStartOfDay())
+
+  assert.deepEqual(day.groups.map((group) => group.participants.map((p) => p.id)), [['p1'], ['p2']])
+  assert.equal(day.busyIntervals.length, 2)
+})
+
+test('ordinary individual records remain deletable but protected events do not', () => {
+  const individual = normalizeGoogleEvent(rawTimedEvent('i1', 'Запись: Петров Пётр', '11:00', '12:30'), TIME_ZONE)
+  const manual = normalizeGoogleEvent(rawTimedEvent('m1', 'Внутреннее совещание', '11:00', '12:30'), TIME_ZONE)
+  const group = normalizeGoogleEvent(rawTimedEvent('g1', 'Сборная', '11:00', '12:30'), TIME_ZONE)
+  assert.equal(individual.canDelete, true)
+  assert.equal(manual.canDelete, false)
+  assert.equal(group.canDelete, false)
+})
+
+
+test('multi-week event ranges attach each group card only to its own date', () => {
+  const mondayGroup = normalizeGoogleEvent(rawTimedEvent('monday-group', 'Сборная', '14:00', '15:30'), TIME_ZONE)
+  const tuesdayGroup = normalizeGoogleEvent(rawTimedEvent('tuesday-group', 'Сборная группа', '14:00', '15:30', {
+    start: { dateTime: '2026-12-08T14:00:00+03:00' },
+    end: { dateTime: '2026-12-08T15:30:00+03:00' },
+  }), TIME_ZONE)
+  const sharedRange = [mondayGroup, tuesdayGroup]
+  const monday = buildDaySchedule(DATE, sharedRange, TIME_ZONE, nowAtStartOfDay())
+  const tuesday = buildDaySchedule('2026-12-08', sharedRange, TIME_ZONE, nowAtStartOfDay())
+  assert.deepEqual(monday.groups.map((group) => group.id), ['monday-group'])
+  assert.deepEqual(tuesday.groups.map((group) => group.id), ['tuesday-group'])
 })

@@ -1,5 +1,11 @@
 import { google, type calendar_v3 } from 'googleapis'
 import {
+  getParticipantContact,
+  isGroupEvent,
+  isGroupPhoneParticipant,
+  type ParticipantContact,
+} from './records.ts'
+import {
   WORK_END_HOUR,
   WORK_START_HOUR,
   addDays,
@@ -13,6 +19,8 @@ import {
   zonedDateTimeToUtcMs,
 } from './time.ts'
 
+export type EventKind = 'individual' | 'group' | 'group-phone' | 'other'
+
 export interface NormalizedEvent {
   id: string
   summary: string
@@ -22,6 +30,19 @@ export interface NormalizedEvent {
   startLabel: string
   endLabel: string
   isAllDay: boolean
+  kind: EventKind
+  parentEventId?: string
+  participant?: ParticipantContact
+  canDelete: boolean
+}
+
+export interface GroupParticipant extends ParticipantContact {
+  id: string
+}
+
+export interface GroupSession extends NormalizedEvent {
+  kind: 'group'
+  participants: GroupParticipant[]
 }
 
 export interface SlotItem {
@@ -29,15 +50,8 @@ export interface SlotItem {
   endTime: string
   startMs: number
   endMs: number
-  status: 'free' | 'busy' | 'past'
-  events: Array<{
-    id: string
-    summary: string
-    description: string
-    startLabel: string
-    endLabel: string
-    isAllDay: boolean
-  }>
+  status: 'free' | 'busy' | 'group' | 'past'
+  events: NormalizedEvent[]
 }
 
 export interface BusyInterval {
@@ -48,6 +62,7 @@ export interface BusyInterval {
   leftPct: number
   widthPct: number
   isAllDay: boolean
+  kind: EventKind
 }
 
 export interface DaySchedule {
@@ -59,6 +74,7 @@ export interface DaySchedule {
   independentFreeSlots: number
   slots: SlotItem[]
   busyIntervals: BusyInterval[]
+  groups: GroupSession[]
 }
 
 export class CalendarConfigError extends Error {
@@ -121,7 +137,7 @@ function parseServiceAccountCredentials(raw: string): ServiceAccountCredentials 
   }
 }
 
-function createCalendarClient(): {
+export function createCalendarClient(): {
   calendar: calendar_v3.Calendar
   calendarId: string
 } {
@@ -146,12 +162,15 @@ function createCalendarClient(): {
   }
 }
 
-function normalizeGoogleEvent(
+export function normalizeGoogleEvent(
   event: calendar_v3.Schema$Event,
   timeZone: string,
 ): NormalizedEvent | null {
   if (!event || event.status === 'cancelled') return null
-  if (event.transparency === 'transparent') return null
+  const isParticipant = isGroupPhoneParticipant(event)
+  // Other transparent events remain invisible, as before. Our linked phone
+  // participants are the only exception: they are read but never block time.
+  if (event.transparency === 'transparent' && !isParticipant) return null
 
   const start = event.start
   const end = event.end
@@ -176,6 +195,14 @@ function normalizeGoogleEvent(
     return null
   }
 
+  const kind: EventKind = isParticipant
+    ? 'group-phone'
+    : isGroupEvent(event)
+      ? 'group'
+      : /^\s*Запись:\s*/.test(event.summary || '')
+        ? 'individual'
+        : 'other'
+
   return {
     id: event.id || `${startMs}-${endMs}`,
     summary: (event.summary || 'Занято').trim(),
@@ -185,7 +212,34 @@ function normalizeGoogleEvent(
     startLabel: isAllDay ? 'Весь день' : formatTimeLabel(startMs, timeZone),
     endLabel: isAllDay ? '' : formatTimeLabel(endMs, timeZone),
     isAllDay,
+    kind,
+    parentEventId: isParticipant
+      ? event.extendedProperties?.private?.parentEventId?.trim()
+      : undefined,
+    participant: isParticipant ? getParticipantContact(event) : undefined,
+    canDelete: kind === 'individual' || kind === 'group-phone',
   }
+}
+
+export function getGoogleEventDate(
+  event: calendar_v3.Schema$Event,
+  timeZone: string,
+): string | null {
+  if (event.start?.date) return event.start.date
+  if (!event.start?.dateTime) return null
+  const timestamp = Date.parse(event.start.dateTime)
+  if (Number.isNaN(timestamp)) return null
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(timestamp))
+  const values: Record<string, string> = {}
+  for (const part of parts) {
+    if (part.type !== 'literal') values[part.type] = part.value
+  }
+  return `${values.year}-${values.month}-${values.day}`
 }
 
 export async function fetchEventsInRange(
@@ -224,9 +278,35 @@ export function buildDaySchedule(
   timeZone: string,
   nowMs: number,
 ): DaySchedule {
+  const calendarDayStartMs = zonedDateTimeToUtcMs(dateStr, 0, 0, timeZone)
+  const calendarDayEndMs = zonedDateTimeToUtcMs(addDays(dateStr, 1), 0, 0, timeZone)
   const dayWorkStartMs = zonedDateTimeToUtcMs(dateStr, WORK_START_HOUR, 0, timeZone)
   const dayWorkEndMs = zonedDateTimeToUtcMs(dateStr, WORK_END_HOUR, 0, timeZone)
   const daySpanMs = dayWorkEndMs - dayWorkStartMs
+
+  // Phone participants are linked records, not additional busy appointments.
+  const blockingEvents = events.filter((ev) => ev.kind !== 'group-phone')
+  const groups: GroupSession[] = blockingEvents
+    .filter(
+      (ev) =>
+        ev.kind === 'group' &&
+        ev.startMs < calendarDayEndMs &&
+        ev.endMs > calendarDayStartMs,
+    )
+    .map((group) => ({
+      ...group,
+      kind: 'group',
+      participants: events
+        .filter(
+          (ev) => ev.kind === 'group-phone' && ev.parentEventId === group.id,
+        )
+        .map((ev) => ({
+          id: ev.id,
+          fullName: ev.participant?.fullName || ev.summary,
+          phone: ev.participant?.phone || '',
+          notes: ev.participant?.notes || '',
+        })),
+    }))
 
   const slotStarts = getSlotStarts()
   const slots: SlotItem[] = slotStarts.map((startTime) => {
@@ -235,19 +315,16 @@ export function buildDaySchedule(
       startTime,
       timeZone,
     )
-
-    const overlapping = events.filter(
+    const overlapping = blockingEvents.filter(
       (ev) => ev.startMs < endMs && ev.endMs > startMs,
     )
+    const hasGroup = overlapping.some((ev) => ev.kind === 'group')
 
-    let status: 'free' | 'busy' | 'past'
-    if (overlapping.length > 0) {
-      status = 'busy'
-    } else if (startMs < nowMs) {
-      status = 'past'
-    } else {
-      status = 'free'
-    }
+    let status: SlotItem['status']
+    if (hasGroup) status = 'group'
+    else if (overlapping.length > 0) status = 'busy'
+    else if (startMs < nowMs) status = 'past'
+    else status = 'free'
 
     return {
       startTime,
@@ -255,18 +332,11 @@ export function buildDaySchedule(
       startMs,
       endMs,
       status,
-      events: overlapping.map((ev) => ({
-        id: ev.id,
-        summary: ev.summary,
-        description: ev.description,
-        startLabel: ev.startLabel,
-        endLabel: ev.endLabel,
-        isAllDay: ev.isAllDay,
-      })),
+      events: overlapping,
     }
   })
 
-  const busyIntervals: BusyInterval[] = events
+  const busyIntervals: BusyInterval[] = blockingEvents
     .filter((ev) => ev.startMs < dayWorkEndMs && ev.endMs > dayWorkStartMs)
     .map((ev) => {
       const clippedStart = Math.max(ev.startMs, dayWorkStartMs)
@@ -287,6 +357,7 @@ export function buildDaySchedule(
         leftPct: Number(leftPct.toFixed(2)),
         widthPct: Number(widthPct.toFixed(2)),
         isAllDay: ev.isAllDay,
+        kind: ev.kind,
       }
     })
 
@@ -295,11 +366,10 @@ export function buildDaySchedule(
   let pastCount = 0
   for (const slot of slots) {
     if (slot.status === 'free') freeCount += 1
-    else if (slot.status === 'busy') busyCount += 1
+    else if (slot.status === 'busy' || slot.status === 'group') busyCount += 1
     else pastCount += 1
   }
 
-  // Compute independent free slots (max 4 per day)
   let independentFreeSlots = 0
   let lastFreeEndMs = dayWorkStartMs
   for (const slot of slots) {
@@ -322,7 +392,16 @@ export function buildDaySchedule(
     independentFreeSlots,
     slots,
     busyIntervals,
+    groups,
   }
+}
+
+export async function fetchDaySchedule(
+  dateStr: string,
+  timeZone: string,
+): Promise<DaySchedule> {
+  const events = await fetchEventsInRange(dateStr, dateStr, timeZone)
+  return buildDaySchedule(dateStr, events, timeZone, Date.now())
 }
 export interface BookingInput {
   date: string
@@ -387,7 +466,8 @@ export async function createBookingWithOverlapCheck(
   // Re-check Google Calendar right before creating to prevent double bookings
   const existingEvents = await fetchEventsInRange(date, date, input.timeZone)
   const conflict = existingEvents.find(
-    (ev) => ev.startMs < endMs && ev.endMs > startMs,
+    (ev) =>
+      ev.kind !== 'group-phone' && ev.startMs < endMs && ev.endMs > startMs,
   )
   if (conflict) {
     throw new SlotConflictError(
