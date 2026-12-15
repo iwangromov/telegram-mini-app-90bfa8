@@ -10,5 +10,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["netlify/**/*.ts", "netlify/**/*.mts"]
+  "include": ["server/**/*.ts", "server/**/*.mts"]
 }

@@ -1,4 +1,3 @@
-import type { Config } from '@netlify/functions'
 import { authenticateRequest } from '../lib/auth.ts'
 import {
   CalendarConfigError,
@@ -135,7 +134,3 @@ export function createGroupParticipantsHandler(
 }
 
 export default createGroupParticipantsHandler()
-
-export const config: Config = {
-  path: '/api/group-participants',
-}

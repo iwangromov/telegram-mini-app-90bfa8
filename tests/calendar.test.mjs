@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildDaySchedule, normalizeGoogleEvent } from '../netlify/lib/calendar.ts'
+import { buildDaySchedule, normalizeGoogleEvent } from '../server/lib/calendar.ts'
 import {
   computeSlotBounds,
   getSlotStarts,
   isValidDateStr,
   zonedDateTimeToUtcMs,
-} from '../netlify/lib/time.ts'
+} from '../server/lib/time.ts'
 
 const TIME_ZONE = 'Europe/Moscow'
 const DATE = '2026-12-07'
@@ -39,6 +39,7 @@ test('empty day has four independent free windows', () => {
   const day = buildDaySchedule(DATE, [], TIME_ZONE, nowAtStartOfDay())
   assert.equal(day.freeCount, 10)
   assert.equal(day.independentFreeSlots, 4)
+  assert.equal(day.bookingClosed, false)
 })
 
 test('an 11:00–12:30 event blocks three overlapping starts', () => {
@@ -90,6 +91,7 @@ test('separate events keep distinct IDs even when summaries match', () => {
 
   assert.equal(day.busyCount, 10)
   assert.equal(day.independentFreeSlots, 0)
+  assert.equal(day.bookingClosed, false)
   assert.equal(uniqueEvents.length, 3)
   assert.deepEqual(
     uniqueEvents.map((event) => event.id),
@@ -198,4 +200,35 @@ test('multi-week event ranges attach each group card only to its own date', () =
   const tuesday = buildDaySchedule('2026-12-08', sharedRange, TIME_ZONE, nowAtStartOfDay())
   assert.deepEqual(monday.groups.map((group) => group.id), ['monday-group'])
   assert.deepEqual(tuesday.groups.map((group) => group.id), ['tuesday-group'])
+})
+
+test('bookingClosed depends on remaining start times, not on earlier busy events', () => {
+  const group = normalizeGoogleEvent(
+    rawTimedEvent('past-group', 'Сборная', '14:00', '15:30'),
+    TIME_ZONE,
+  )
+  const duringWorkday = buildDaySchedule(
+    DATE,
+    [group],
+    TIME_ZONE,
+    zonedDateTimeToUtcMs(DATE, 13, 0, TIME_ZONE),
+  )
+  const afterLastStart = buildDaySchedule(
+    DATE,
+    [group],
+    TIME_ZONE,
+    zonedDateTimeToUtcMs(DATE, 16, 10, TIME_ZONE),
+  )
+  const emptyDayAfterLastStart = buildDaySchedule(
+    DATE,
+    [],
+    TIME_ZONE,
+    zonedDateTimeToUtcMs(DATE, 16, 10, TIME_ZONE),
+  )
+
+  assert.equal(duringWorkday.bookingClosed, false)
+  assert.equal(afterLastStart.busyCount > 0, true)
+  assert.equal(afterLastStart.independentFreeSlots, 0)
+  assert.equal(afterLastStart.bookingClosed, true)
+  assert.equal(emptyDayAfterLastStart.bookingClosed, true)
 })

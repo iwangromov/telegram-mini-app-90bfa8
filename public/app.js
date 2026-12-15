@@ -477,6 +477,7 @@ function buildDemoDaySchedule(dateStr) {
     busyCount: slots.filter((s) => s.status === 'busy' || s.status === 'group').length,
     pastCount: slots.filter((s) => s.status === 'past').length,
     independentFreeSlots,
+    bookingClosed: isPastDay || (isToday && slots.every((slot) => timeToMinutes(slot.startTime) < nowMinutes)),
     slots,
     busyIntervals,
     groups,
@@ -847,6 +848,7 @@ function renderCalendarGrid() {
       const schedule = state.days.get(dateStr)
       const isToday = dateStr === state.today
       const isPast = dateStr < state.today
+      const showAsPast = isPast || Boolean(schedule?.bookingClosed)
       const parts = parseDateParts(dateStr)
 
       if (!isPast && schedule) {
@@ -860,11 +862,11 @@ function renderCalendarGrid() {
       btn.dataset.date = dateStr
       btn.setAttribute('role', 'gridcell')
 
-      if (isToday) btn.classList.add('day-card--today')
+      if (isToday && !showAsPast) btn.classList.add('day-card--today')
+      if (showAsPast) btn.classList.add('day-card--past')
       if (isPast) {
-        btn.classList.add('day-card--past')
         btn.disabled = true
-      } else if (schedule && schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
+      } else if (!showAsPast && schedule && schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
         btn.classList.add('day-card--full')
       }
 
@@ -872,12 +874,12 @@ function renderCalendarGrid() {
       const barsHtml = (schedule?.slots || SLOT_STARTS.map(() => ({ status: 'free' })))
         .map(
           (slot) =>
-            `<span class="day-card__bar day-card__bar--${isPast ? 'past' : slot.status}"></span>`,
+            `<span class="day-card__bar day-card__bar--${showAsPast ? 'past' : slot.status}"></span>`,
         )
         .join('')
 
-      let ariaStatus = isPast ? 'Прошло' : ''
-      if (!isPast && schedule) {
+      let ariaStatus = showAsPast ? 'Прошло' : ''
+      if (!showAsPast && schedule) {
         if (schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
           ariaStatus = 'Занято'
         } else if (schedule.independentFreeSlots > 0) {
@@ -894,7 +896,7 @@ function renderCalendarGrid() {
       )
 
       let trackHtml = ''
-      if (isPast) {
+      if (showAsPast) {
         trackHtml = `<div class="day-card__track day-card__track--past"></div>`
       } else if (schedule && schedule.independentFreeSlots === 0 && schedule.busyCount > 0) {
         trackHtml = `<div class="day-card__track ${schedule.groups?.length ? 'day-card__track--group' : 'day-card__track--full'}"></div>`
@@ -982,7 +984,7 @@ function createGroupCard(group) {
     ? 'Весь день'
     : `${group.startLabel} – ${group.endLabel}`
   const participants = group.participants || []
-  const countLabel = `${participants.length} ${pluralize(participants.length, ['участник', 'участника', 'участников'])}`
+  const countLabel = `${participants.length} чел.`
   const participantsHtml = participants.length
     ? `<ul class="group-card__participants">${participants
         .map(
@@ -1002,12 +1004,10 @@ function createGroupCard(group) {
   card.innerHTML = `
     <div class="group-card__header">
       <span class="group-card__time">${escapeHtml(timeText)}</span>
-      <span class="slot-badge slot-badge--group">Сборная</span>
-    </div>
-    <h4 class="group-card__title">${escapeHtml(group.summary)}</h4>
-    <div class="group-card__participants-head">
-      <span>Записано по телефону</span>
-      <span class="group-card__count">${countLabel}</span>
+      <div class="group-card__header-meta">
+        <span class="group-card__count">${countLabel}</span>
+        <span class="slot-badge slot-badge--group">Сборная</span>
+      </div>
     </div>
     ${participantsHtml}
     <button type="button" class="group-card__add" data-add-group-id="${escapeHtml(group.id)}">
@@ -1030,6 +1030,8 @@ function renderDayView(dateStr) {
 
   if (schedule.independentFreeSlots > 0) {
     el.dayMeta.textContent = schedule.busyCount > 0 ? 'Есть свободные окна для записи' : 'День свободен'
+  } else if (schedule.bookingClosed) {
+    el.dayMeta.textContent = 'Рабочие слоты на сегодня прошли'
   } else if (schedule.busyCount > 0) {
     el.dayMeta.textContent = 'Все окна заняты'
   } else {
@@ -1052,10 +1054,6 @@ function renderDayView(dateStr) {
   // Slot cards
   el.daySlots.innerHTML = ''
   const frag = document.createDocumentFragment()
-  for (const group of schedule.groups || []) {
-    frag.appendChild(createGroupCard(group))
-  }
-
   const renderedBusyEventIds = new Set()
   let i = 0
   while (i < schedule.slots.length) {
@@ -1099,9 +1097,14 @@ function renderDayView(dateStr) {
       // One calendar event can overlap several candidate slots. Render it only once,
       // but never merge distinct events, even when their summaries are identical.
       for (const ev of slot.events) {
-        if (ev.kind === 'group') continue // Rendered above as an expanded blue card.
         if (renderedBusyEventIds.has(ev.id)) continue
         renderedBusyEventIds.add(ev.id)
+
+        if (ev.kind === 'group') {
+          const group = (schedule.groups || []).find((item) => item.id === ev.id)
+          if (group) frag.appendChild(createGroupCard(group))
+          continue
+        }
 
         const startTime = ev.isAllDay ? 'Весь день' : ev.startLabel
         const endTime = ev.isAllDay ? '' : ev.endLabel
@@ -1110,29 +1113,23 @@ function renderDayView(dateStr) {
         const card = document.createElement('article')
         card.className = 'slot-card slot-card--busy'
 
-        const badgeHtml = `
-          <span class="slot-badge slot-badge--busy">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="11" width="16" height="10" rx="2"></rect>
-              <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
-            </svg>
-            <span>Занято</span>
-          </span>
-        `
+        const notesHtml = ev.description
+          ? `<div class="slot-card__event-notes">${escapeHtml(ev.description)}</div>`
+          : ''
+        const deleteHtml = ev.canDelete
+          ? `<div class="slot-card__right slot-card__right--actions">${deleteButtonHtml(ev.id, ev.summary)}</div>`
+          : ''
 
         card.innerHTML = `
           <div class="slot-card__left">
             <div class="slot-card__time-row">
               <span class="slot-card__dot" aria-hidden="true"></span>
               <span class="slot-card__time">${escapeHtml(timeText)}</span>
-              <span class="slot-card__duration">Событие</span>
             </div>
             <div class="slot-card__detail">${escapeHtml(ev.summary)}</div>
+            ${notesHtml}
           </div>
-          <div class="slot-card__right ${ev.canDelete ? 'slot-card__right--actions' : ''}">
-            ${badgeHtml}
-            ${ev.canDelete ? deleteButtonHtml(ev.id, ev.summary) : ''}
-          </div>
+          ${deleteHtml}
         `
 
         frag.appendChild(card)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
 
-import bookFn from '../netlify/functions/book.mts'
+import bookFn from '../server/functions/book.mts'
 
 const TOKEN = 'test-bot-token'
 

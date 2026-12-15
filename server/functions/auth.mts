@@ -1,8 +1,7 @@
-import type { Config, Context } from '@netlify/functions'
 import { authenticateRequest, formatAdminDisplayName } from '../lib/auth.ts'
 import { getTimeZone, getTodayInTimeZone } from '../lib/time.ts'
 
-export default async (req: Request, _context: Context) => {
+export default async (req: Request) => {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return Response.json(
       { error: 'METHOD_NOT_ALLOWED', message: 'Метод не поддерживается.' },
@@ -38,8 +37,4 @@ export default async (req: Request, _context: Context) => {
     status,
     headers: { 'Cache-Control': 'no-store' },
   })
-}
-
-export const config: Config = {
-  path: '/api/auth',
 }
