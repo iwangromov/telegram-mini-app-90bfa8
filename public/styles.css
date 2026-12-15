@@ -950,11 +950,13 @@ button {
   font-weight: 500;
 }
 
-.slot-card__event-meta {
-  font-size: 11.5px;
-  color: var(--hint);
+.slot-card__event-notes {
   padding-left: 17px;
-  font-variant-numeric: tabular-nums;
+  color: var(--hint);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .slot-card__right {
@@ -977,11 +979,6 @@ button {
 .slot-badge--free {
   background: var(--accent);
   color: var(--accent-text);
-}
-
-.slot-badge--busy {
-  background: color-mix(in srgb, var(--busy-color) 14%, transparent);
-  color: var(--busy-color);
 }
 
 .slot-badge--past {
@@ -1377,8 +1374,7 @@ button {
 }
 
 .group-card__header,
-.group-card__meta,
-.group-card__participants-head,
+.group-card__header-meta,
 .group-participant,
 .group-card__add {
   display: flex;
@@ -1398,23 +1394,17 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.group-card__title {
-  margin: 7px 0 12px;
-  font-size: 17px;
-  line-height: 1.3;
-}
-
-.group-card__participants-head {
-  justify-content: space-between;
+.group-card__header-meta {
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
-  padding-top: 11px;
-  border-top: 1px solid var(--group-border);
-  font-size: 13px;
-  font-weight: 650;
 }
 
 .group-card__count {
   color: var(--group-color);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1563,8 +1553,7 @@ button {
 }
 
 @media (max-width: 360px) {
-  .slot-card__duration,
-  .slot-card--busy .slot-badge {
+  .slot-card__duration {
     display: none;
   }
 

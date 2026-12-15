@@ -80,7 +80,7 @@
           <span class="demo-dot" aria-hidden="true"></span>
           <div class="demo-banner__text">
             <strong>Демо-режим</strong>
-            <span>Добавьте переменные окружения в Netlify для работы с Google Календарём</span>
+            <span>Добавьте переменные окружения контейнера для работы с Google Календарём</span>
           </div>
         </div>
         <button type="button" id="btn-open-setup" class="demo-banner__btn">
@@ -420,7 +420,7 @@
         <div class="sheet__handle" aria-hidden="true"></div>
         <div class="sheet__header">
           <div>
-            <h2 id="setup-sheet-title" class="sheet__title">Подключение к Netlify</h2>
+            <h2 id="setup-sheet-title" class="sheet__title">Настройка сервера</h2>
             <p class="sheet__subtitle">Переменные окружения для боевого режима</p>
           </div>
           <button
@@ -437,7 +437,7 @@
         </div>
         <div class="setup-list">
           <p class="setup-intro">
-            Как только зададите переменные в настройках проекта Netlify и выполните повторный деплой, демо-режим автоматически отключится и заработает проверка Telegram ID и Google Календарь.
+            Задайте переменные в окружении Docker-контейнера и перезапустите его. Демо-режим автоматически отключится, а проверка Telegram ID и подключение Google Календаря заработают.
           </p>
           <div class="env-item">
             <code>ALLOWED_TELEGRAM_IDS</code>

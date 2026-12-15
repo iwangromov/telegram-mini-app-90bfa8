@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
 
-import { createGroupParticipantsHandler } from '../netlify/functions/group-participants.mts'
-import { createDeleteRecordHandler } from '../netlify/functions/records.mts'
+import { createGroupParticipantsHandler } from '../server/functions/group-participants.mts'
+import { createDeleteRecordHandler } from '../server/functions/records.mts'
 import {
   buildBookingSummary,
   buildGroupParticipantEvent,
   getDeletionPolicy,
   isSingleWordGroupBooking,
   parseGroupParticipantPayload,
-} from '../netlify/lib/records.ts'
+} from '../server/lib/records.ts'
 
 const TOKEN = 'test-bot-token'
 const DATE = '2026-12-07'

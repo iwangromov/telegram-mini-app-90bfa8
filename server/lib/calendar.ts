@@ -73,6 +73,8 @@ export interface DaySchedule {
   busyCount: number
   pastCount: number
   independentFreeSlots: number
+  /** True when every possible booking start on this date is already in the past. */
+  bookingClosed: boolean
   slots: SlotItem[]
   busyIntervals: BusyInterval[]
   groups: GroupSession[]
@@ -391,6 +393,7 @@ export function buildDaySchedule(
     busyCount,
     pastCount,
     independentFreeSlots,
+    bookingClosed: slots.every((slot) => slot.startMs < nowMs),
     slots,
     busyIntervals,
     groups,

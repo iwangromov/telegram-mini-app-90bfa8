@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
 
-import { authenticateRequest } from '../netlify/lib/auth.ts'
+import { authenticateRequest } from '../server/lib/auth.ts'
 
 const TOKEN = 'test-bot-token'
 const ENV_KEYS = [

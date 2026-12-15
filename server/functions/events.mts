@@ -1,4 +1,3 @@
-import type { Config, Context } from '@netlify/functions'
 import { authenticateRequest } from '../lib/auth.ts'
 import {
   CalendarConfigError,
@@ -13,7 +12,7 @@ import {
   listWeekdaysInRange,
 } from '../lib/time.ts'
 
-export default async (req: Request, _context: Context) => {
+export default async (req: Request) => {
   if (req.method !== 'GET') {
     return Response.json(
       { error: 'METHOD_NOT_ALLOWED', message: 'Метод не поддерживается.' },
@@ -28,7 +27,7 @@ export default async (req: Request, _context: Context) => {
         error: auth.configured ? 'ACCESS_DENIED' : 'NOT_CONFIGURED',
         message: auth.configured
           ? 'Доступ ограничен'
-          : 'Сервер не настроен: добавьте переменные окружения в Netlify.',
+          : 'Сервер не настроен: проверьте переменные окружения контейнера.',
       },
       {
         status: auth.configured ? 403 : 503,
@@ -102,8 +101,4 @@ export default async (req: Request, _context: Context) => {
       { status: 502, headers: { 'Cache-Control': 'no-store' } },
     )
   }
-}
-
-export const config: Config = {
-  path: '/api/events',
 }

@@ -1,15 +1,14 @@
-// Unified Node.js HTTP server that exposes the Netlify Functions as plain endpoints.
-// Static frontend is served from ./public
+// Self-hosted Node.js HTTP server for the API and static frontend.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import authFn from './netlify/functions/auth.mts'
-import eventsFn from './netlify/functions/events.mts'
-import bookFn from './netlify/functions/book.mts'
-import groupParticipantsFn from './netlify/functions/group-participants.mts'
-import recordsFn from './netlify/functions/records.mts'
+import authFn from './server/functions/auth.mts'
+import eventsFn from './server/functions/events.mts'
+import bookFn from './server/functions/book.mts'
+import groupParticipantsFn from './server/functions/group-participants.mts'
+import recordsFn from './server/functions/records.mts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = path.join(__dirname, 'public')
@@ -39,7 +38,7 @@ const server = http.createServer(async (req, res) => {
   const fn = routes[url.pathname]
   if (fn) {
     try {
-      // Netlify Functions expect a Web Fetch Request; Node gives IncomingMessage.
+      // API handlers use the standard Web Fetch Request interface.
       const declaredLength = Number(req.headers['content-length'] || 0)
       if (Number.isFinite(declaredLength) && declaredLength > 10_000) {
         req.resume()

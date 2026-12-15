@@ -1,4 +1,3 @@
-import type { Config } from '@netlify/functions'
 import { authenticateRequest } from '../lib/auth.ts'
 import {
   CalendarConfigError,
@@ -137,7 +136,3 @@ export function createDeleteRecordHandler(
 }
 
 export default createDeleteRecordHandler()
-
-export const config: Config = {
-  path: '/api/records',
-}
